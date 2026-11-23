@@ -103,7 +103,11 @@ export function CurrentProblems({ alerts, events, wellName, catName, actions, U,
 }) {
   const { t } = usePrefs();
   const [comment, setComment] = useState<Record<string, string>>({});
+  const [more, setMore] = useState(false);
+  // the problems in progress first, then the earlier ones; each group most recent first (by the recorded event time)
   const active = alerts.filter(a => a.active), earlier = alerts.filter(a => !a.active);
+  const ordered = [...active, ...earlier].sort((a, b) => Number(b.active) - Number(a.active) || b.start - a.start);
+  const shown = more ? ordered : ordered.slice(0, 1);
   return (
     <section className={cx('rounded-lg border p-3', active.length ? 'border-rose-500/80 bg-rose-500/10' : 'border-line bg-panel/80')} aria-label={t('Current well problems')}>
       <div className="flex flex-wrap items-center gap-2">
@@ -112,52 +116,48 @@ export function CurrentProblems({ alerts, events, wellName, catName, actions, U,
         <span className="text-xs text-mute">· {wellName} · {active.length} {t('active')} · {earlier.length} {t('earlier')}</span>
       </div>
       {!alerts.length && <p className="mt-1 text-xs text-mute">{t('No problem is recorded in this well\'s reports up to the current time.')}</p>}
-      <div className="mt-2 space-y-2">
-        {active.map(a => {
+      <ul className={cx('mt-2 space-y-1.5', more && 'max-h-[28rem] overflow-y-auto pe-1')}>
+        {shown.map(a => {
           const p = a.problem, ev = events[p.id], acts = actions.filter(x => x.problem_id === p.id), done = ev && ev.status !== 'new';
           return (
-            <div key={p.id} className={cx('rounded-md border p-2.5 text-xs', done ? 'border-rose-500/30 bg-panel/60' : 'border-rose-500/70 bg-rose-950/40')}>
+            <li key={p.id} className={cx('rounded-md border px-2.5 py-1.5 text-xs', a.active && !done ? 'border-rose-500/70 bg-rose-950/40' : 'border-rose-500/30 bg-panel/60')}>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge color="red">{t('CURRENT WELL – ACTUAL RECORDED PROBLEM')}</Badge>
-                <b className="text-[13px]">{t(catName(p.category_id))}</b>
+                <Badge color="red">{t(a.active ? 'active' : 'earlier')}</Badge>
+                <b className="text-[13px] text-rose-100">{t(catName(p.category_id))}</b>
                 <Badge color={p.status === 'confirmed' ? 'green' : 'yellow'}>{p.status === 'confirmed' ? t('Engineer-confirmed') : t('recorded in the report – not yet confirmed')}</Badge>
                 {ev && <Badge color={ev.status === 'new' ? 'yellow' : 'green'}>{t(ev.status === 'acknowledged' ? 'Acknowledged' : ev.status === 'reviewed' ? 'Reviewed' : 'Not yet acknowledged')}</Badge>}
                 <span className="flex-1" />
                 <Button size="sm" onClick={() => onOpen(a)}>{t('Open problem report')}</Button>
               </div>
-              {!done && <>
-                <dl className="num mt-1.5 grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-4">
-                  <div><dt className="text-[10px] text-mute">{t('Date and time')}</dt><dd>{fmtDateTime(p.occurred_at)}</dd></div>
-                  <div><dt className="text-[10px] text-mute">{t('Problem depth')} (MD)</dt><dd>{U.fdu(p.md_top_ft)}{p.md_bottom_ft ? ` – ${U.fdu(p.md_bottom_ft)}` : ''}</dd></div>
-                  <div><dt className="text-[10px] text-mute">TVD</dt><dd>{p.tvd_ft != null ? U.fdu(p.tvd_ft) : tvdAt?.(p.md_top_ft) != null ? <>{U.fdu(tvdAt(p.md_top_ft))} <span className="text-[10px] text-mute">({t('from survey')})</span></> : <NA t={t} />}</dd></div>
-                  <div><dt className="text-[10px] text-mute">{t('Formation')}</dt><dd>{p.formation_name ?? <NA t={t} />}</dd></div>
-                  <div><dt className="text-[10px] text-mute">NPT</dt><dd>{p.npt_hours ? `${fmt(p.npt_hours, 2)} h` : t('none recorded')}</dd></div>
-                  <div className="col-span-3"><dt className="text-[10px] text-mute">{t('Detected drilling parameters')}</dt>
-                    <dd>{a.params.filter(x => x.value != null).map(x => `${t(x.label)} ${fmt(x.value, x.value! < 20 ? 2 : 0)} ${x.unit}`).join(' · ') || <NA t={t} />}</dd></div>
-                </dl>
-                <p className="mt-1 line-clamp-2">{p.description}</p>
-                {acts.length > 0 && <p className="mt-1"><span className="text-mute">{t('Corrective actions')}:</span> {acts.map(x => x.action_text).join(' · ')}</p>}
-                <p className="num mt-1 text-[10px] text-mute" dir="ltr">{t('Original report')}: {p.source_ref ?? '—'}</p>
+              <p className="num mt-0.5 text-mute">
+                {U.fdu(p.md_top_ft)}{p.md_bottom_ft ? ` – ${U.fdu(p.md_bottom_ft)}` : ''} · {fmtDateTime(p.occurred_at)}
+                {more && p.formation_name ? ` · ${p.formation_name}` : ''}{more && p.npt_hours ? ` · NPT ${fmt(p.npt_hours, 2)} h` : ''}
+              </p>
+              <p className={cx('mt-0.5', more ? 'line-clamp-2' : 'line-clamp-1')}>{p.description}</p>
+              {more && a.active && !done && <>
+                <p className="num mt-0.5 text-mute">{t('Detected drilling parameters')}: <span className="text-ink">{a.params.filter(x => x.value != null).map(x => `${t(x.label)} ${fmt(x.value, x.value! < 20 ? 2 : 0)} ${x.unit}`).join(' · ') || t('Not available')}</span>
+                  {' · TVD '}{p.tvd_ft != null ? U.fdu(p.tvd_ft) : tvdAt?.(p.md_top_ft) != null ? `${U.fdu(tvdAt(p.md_top_ft))} (${t('from survey')})` : t('Not available')}</p>
+                {acts.length > 0 && <p className="mt-0.5 line-clamp-2"><span className="text-mute">{t('Corrective actions')}:</span> {acts.map(x => x.action_text).join(' · ')}</p>}
+                <p className="num mt-0.5 text-[10px] text-mute" dir="ltr">{t('Original report')}: {p.source_ref ?? '—'}</p>
               </>}
-              {canWrite && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {canWrite && a.active && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <Button size="sm" variant="primary" disabled={ev?.status === 'acknowledged' || ev?.status === 'reviewed'} onClick={() => onEvent(p.id, { status: 'acknowledged' })}>{t('Acknowledge')}</Button>
                   <Button size="sm" disabled={ev?.status === 'reviewed'} onClick={() => onEvent(p.id, { status: 'reviewed' })}>{t('Mark as reviewed')}</Button>
-                  <input className="h-7 min-w-40 flex-1 rounded border border-line bg-bg/70 px-2 text-xs" placeholder={t('Engineering comment…')} value={comment[p.id] ?? ''} onChange={e => setComment(c => ({ ...c, [p.id]: e.target.value }))} />
-                  <Button size="sm" disabled={!comment[p.id]?.trim()} onClick={() => { onEvent(p.id, { comments: [...(ev?.comments ?? []), { at: new Date().toISOString(), by: '', text: comment[p.id].trim() } as AlertComment] }); setComment(c => ({ ...c, [p.id]: '' })); }}>{t('Add')}</Button>
+                  {more && <>
+                    <input className="h-7 min-w-40 flex-1 rounded border border-line bg-bg/70 px-2 text-xs" placeholder={t('Engineering comment…')} value={comment[p.id] ?? ''} onChange={e => setComment(c => ({ ...c, [p.id]: e.target.value }))} />
+                    <Button size="sm" disabled={!comment[p.id]?.trim()} onClick={() => { onEvent(p.id, { comments: [...(ev?.comments ?? []), { at: new Date().toISOString(), by: '', text: comment[p.id].trim() } as AlertComment] }); setComment(c => ({ ...c, [p.id]: '' })); }}>{t('Add')}</Button>
+                  </>}
                 </div>
               )}
-              {ev?.comments?.length ? <ul className="mt-1 space-y-0.5">{ev.comments.map((c, i) => <li key={i} className="text-[11px]"><span className="text-mute">{fmtDateTime(c.at)} · {c.by}:</span> {c.text}</li>)}</ul> : null}
-            </div>);
+              {more && ev?.comments?.length ? <ul className="mt-1 space-y-0.5">{ev.comments.map((c, i) => <li key={i} className="text-[11px]"><span className="text-mute">{fmtDateTime(c.at)} · {c.by}:</span> {c.text}</li>)}</ul> : null}
+            </li>);
         })}
-        {earlier.length > 0 && (
-          <details className="text-xs"><summary className="cursor-pointer text-mute">{t('Earlier problems in this well')} ({earlier.length})</summary>
-            <ul className="mt-1 space-y-1">{earlier.map(a => (
-              <li key={a.problem.id}><button className="flex w-full gap-2 text-start hover:text-rose-200" onClick={() => onOpen(a)}>
-                <span className="h-2 w-2 translate-y-1 rounded-full bg-rose-500" /><span className="flex-1">{t(catName(a.problem.category_id))} @ {U.fdu(a.problem.md_top_ft)} · <span className="num text-mute">{fmtDateTime(a.problem.occurred_at)}</span></span>
-                {events[a.problem.id] && <Badge color="green">{t(events[a.problem.id].status)}</Badge>}
-              </button></li>))}</ul></details>)}
-      </div>
+      </ul>
+      {ordered.length > 1 && (
+        <button className="mt-1.5 text-xs font-semibold text-rose-200 hover:underline" aria-expanded={more} onClick={() => setMore(v => !v)}>
+          {more ? t('Show less') : `${t('Show more')} (${ordered.length - 1})`}
+        </button>)}
     </section>
   );
 }

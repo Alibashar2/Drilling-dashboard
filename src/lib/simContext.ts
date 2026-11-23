@@ -2,7 +2,7 @@
 // equipment that belongs to the operation, and the two independent alert systems:
 //   - CURRENT WELL: problems recorded in this well's own reports (red) - facts, not predictions;
 //   - HISTORICAL OFFSET: problems of other wells near the current depth / formation (amber) - warnings only.
-import type { AlertColor, BhaRun, CasingString, CementingEvent, DrillingProblem, DrillingTool, HoleSection, Operation, Rec } from './types';
+import type { AlertColor, BhaRun, CasingString, CementingEvent, DrillingProblem, DrillingTool, HoleSection, Operation, Rec, WellSection } from './types';
 
 export interface Equip { operations: Operation[]; runs: BhaRun[]; tools: DrillingTool[]; casings: CasingString[]; cementing: CementingEvent[]; sections: HoleSection[] }
 const ms = (s: string | null | undefined) => (s ? Date.parse(s) : NaN);
@@ -53,6 +53,47 @@ export function toolsAt(eq: Equip, op: Operation | null, t: number): ToolView {
   const run = runOf(op?.bha_run_id ?? null) ?? bhaAt(eq.runs, t);
   if (run) return { kind: 'bha', title: `BHA run ${run.run_no}`, run, tools: eq.tools.filter(x => x.bha_run_id === run.id) };
   return { kind: 'none', title: 'No BHA in the hole according to the report' };
+}
+
+// ------------------------------------------------------------------ well sections (header filter, jump to a section's start)
+export interface SectionStart {
+  key: string; no: number; holeSize: number | null; topMd: number | null; bottomMd: number | null;
+  /** UTC ms at which the section began according to the data; null when the data does not establish it */
+  start: number | null;
+  basis: 'report operation' | 'drilling record'; src: string | null;
+}
+/**
+ * The hole sections of a well, in the order drilled, with the moment each one began.
+ *  - Sections read from the report's operations (hole_sections): the recorded start of the section, i.e. its first report
+ *    operation (making up the BHA, drilling out the previous shoe ...), not the moment new hole was first made.
+ *  - Otherwise the sections derived from the drilling records: the first record that carries that hole size in its own
+ *    hole-size column. A size known only from the well's default hole size has no recorded start, so start stays null.
+ */
+export function wellSectionStarts(hole: HoleSection[], derived: WellSection[], recs: Rec[]): SectionStart[] {
+  if (hole.length) return [...hole].sort((a, b) => a.section_no - b.section_no).map(s => {
+    const start = ms(s.start_at);
+    return { key: `hs:${s.id}`, no: s.section_no, holeSize: s.hole_size_in, topMd: s.top_md_ft, bottomMd: s.bottom_md_ft, start: isFinite(start) ? start : null, basis: 'report operation', src: s.source_ref };
+  });
+  const sizes: (number | null)[] = [];
+  for (const d of derived) if (!sizes.includes(d.hole_size_in)) sizes.push(d.hole_size_in);
+  return sizes.map((size, i) => {
+    const ds = derived.filter(d => d.hole_size_in === size);
+    const first = size == null ? undefined : recs.find(r => r.hole_size_in === size);
+    return { key: `ws:${size ?? 'none'}`, no: i + 1, holeSize: size, topMd: Math.min(...ds.map(d => d.top_md_ft)), bottomMd: Math.max(...ds.map(d => d.bottom_md_ft)),
+      start: first ? first.t : null, basis: 'drilling record', src: first?.source_ref ?? null };
+  });
+}
+/** Index of the first record at or after a section's start; null when the start is unknown or after the last record. */
+export function sectionStartIndex(s: SectionStart, recs: Rec[]): number | null {
+  if (s.start == null) return null;
+  const i = recs.findIndex(r => r.t >= s.start!);
+  return i < 0 ? null : i;
+}
+/** The section the playhead is in: the latest section started at or before t (by depth when no start is known). */
+export function sectionKeyAt(list: SectionStart[], t: number, holeDepth: number): string {
+  let best: SectionStart | null = null;
+  for (const s of list) if (s.start != null && s.start <= t && (!best || s.start >= best.start!)) best = s;
+  return (best ?? list.find(s => s.topMd != null && s.bottomMd != null && holeDepth >= s.topMd && holeDepth <= s.bottomMd))?.key ?? '';
 }
 
 // ------------------------------------------------------------------ current-well problem alerts (red)

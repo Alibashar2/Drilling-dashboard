@@ -14,8 +14,8 @@ import { axis, chartBase, EChart } from '../components/EChart';
 import RigState from '../components/RigState';
 import Schematic from '../components/Schematic';
 import { ProblemReport, SEV_COLOR } from '../components/ProblemPanels';
-import { CasingCementing, CorrectOperation, CurrentOperation, CurrentProblems, HoleSectionCard, OP_COLOR_LEGEND, OperationsTimeline, ToolsPanel } from '../components/SimPanels';
-import { bhaAt, currentWellAlerts, historicalTone, materialized, operationAt, sectionAt, toolsAt, type CurrentAlert, type Equip } from '../lib/simContext';
+import { CasingCementing, CorrectOperation, CurrentOperation, CurrentProblems, HoleSectionCard, inch, OP_COLOR_LEGEND, OperationsTimeline, ToolsPanel } from '../components/SimPanels';
+import { bhaAt, currentWellAlerts, historicalTone, materialized, operationAt, sectionAt, sectionKeyAt, sectionStartIndex, toolsAt, wellSectionStarts, type CurrentAlert, type Equip, type SectionStart } from '../lib/simContext';
 import { OP_CATEGORIES, OP_TYPE } from '../lib/operations';
 import type { Operation, SimEvent } from '../lib/types';
 import { Badge, Button, Card, Chips, cx, Empty, Input, Modal, Notice, Select, Spinner, Stat, useAction, useAsync } from '../components/ui';
@@ -80,6 +80,8 @@ export default function Simulation() {
   const [simEvents, setSimEvents] = useState<Record<string, SimEvent>>({});
   const [fixOp, setFixOp] = useState<Operation | null>(null);
   const [opsRange, setOpsRange] = useState<'24h' | 'day' | 'all'>('24h');
+  const [secNote, setSecNote] = useState<{ kind: 'info' | 'warning'; text: string } | null>(null);
+  const [histMore, setHistMore] = useState(false);
   const opAct = useAction();
   const pending = useRef(new Set<string>());
 
@@ -125,6 +127,10 @@ export default function Simulation() {
   const curDay = cur ? localDay(cur.t) : '';
   const dayNo = cur ? days.findIndex(d => d.day === curDay) : -1;
   const segs = useMemo(() => segments(recs), [recs]);
+  // the well's own hole sections (from its database records) with the moment each one began
+  const wellSections = useMemo(() => wellSectionStarts(eq.sections, wd.data?.wellId === wellId ? wd.data!.sections : [], recs), [eq, wd.data, wellId, recs]);
+  const secKey = cur ? sectionKeyAt(wellSections, cur.t, cur.hole) : '';
+  useEffect(() => { setSecNote(null); setHistMore(false); }, [wellId]);
   const traj: TrajPoint[] = useMemo(() => (wd.data?.survey ?? []).map(s => ({ md: s.md_ft, inc: s.inclination_deg, azi: s.azimuth_deg, tvd: s.tvd_ft ?? s.md_ft, north: s.north_ft ?? 0, east: s.east_ft ?? 0, hd: Math.hypot(s.north_ft ?? 0, s.east_ft ?? 0) })), [wd.data]);
   const basis = useMemo(() => depthBasis(recs), [recs]);
 
@@ -261,6 +267,21 @@ export default function Simulation() {
 
   const core = base.data!.core;
   const go = (i: number) => setIdx(Math.max(0, Math.min(recs.length - 1, i)));
+  const secName = (s: SectionStart) => `${s.holeSize != null ? `${inch(s.holeSize)} ` : ''}${t('section')}`;
+  const secLabel = (s: SectionStart) => `${s.no}. ${secName(s)}${s.topMd != null && s.bottomMd != null ? ` · ${U.fd(s.topMd)}–${U.fdu(s.bottomMd)}` : ''}${s.start == null ? ` · ${t('start not recorded')}` : ''}`;
+  /** Move the replay to the recorded start of a section (never to an estimated point). */
+  const jumpSection = (key: string) => {
+    const s = wellSections.find(x => x.key === key);
+    if (!s) return;
+    const i = sectionStartIndex(s, recs);
+    if (i == null) {
+      setSecNote({ kind: 'warning', text: `${secName(s)}: ${t(s.start == null ? 'the start of this section is not recorded in this well\'s data, so the replay was not moved.' : 'this section starts after the last drilling record, so the replay was not moved.')}` });
+      return;
+    }
+    go(i);
+    const r = recs[i];
+    setSecNote({ kind: 'info', text: `${secName(s)} ${t('started')} ${fmtDateTime(s.start)} (${t('Baghdad')}) · ${t('hole depth')} ${U.fdu(r.hole)} · ${t(s.basis === 'report operation' ? 'first report operation of this section' : 'first drilling record with this hole size')}${s.src ? ` (${s.src})` : ''}` });
+  };
   const stepDay = (d: number) => { const k = Math.max(0, Math.min(days.length - 1, dayNo + d)); go(days[k].first); };
   const jumpDepth = () => { const v = Number(goDepth); if (!goDepth.trim() || isNaN(v)) return; const ft = U.toFt(v); const k = recs.findIndex(r => r.hole >= ft); go(k < 0 ? recs.length - 1 : k); };
   const rig = rigRange === 'all' ? [recs[0].t, recs[recs.length - 1].t + 1] : rigRange === 'day' ? dayRange(curDay) : [cur.t - 86400000, cur.t];
@@ -290,6 +311,12 @@ export default function Simulation() {
           <Select aria-label={t('Well')} className="h-8 w-52" value={well.id} onChange={e => { setOffsets(null); setParams({ well: e.target.value }); }}>
             {withData.map(s => <option key={s.well.id} value={s.well.id}>{s.well.name}</option>)}
           </Select>
+          <Select aria-label={t('Hole section')} title={t('Go to the start of a hole section')} className={cx('h-8 w-auto max-w-full', secKey && 'border-cyan-500/70 text-cyan-100')} value={secKey}
+            disabled={!wellSections.length} onChange={e => jumpSection(e.target.value)}>
+            {!secKey && <option value="">{wellSections.length ? `${t('Hole section')}…` : t('No hole sections recorded')}</option>}
+            {wellSections.map(s => <option key={s.key} value={s.key}>{secLabel(s)}</option>)}
+          </Select>
+          {secKey && <Button size="sm" onClick={() => jumpSection(secKey)} title={t('Go to the start of the current section')} aria-label={t('Go to the start of the current section')}><SkipBack size={14} /></Button>}
           <Select aria-label={t('Drilling date')} className="h-8 w-36" value={curDay} onChange={e => go(days.find(d => d.day === e.target.value)?.first ?? 0)}>
             {days.map((d, i) => <option key={d.day} value={d.day}>{d.day} · {t('Day')} {i + 1}</option>)}
           </Select>
@@ -314,11 +341,18 @@ export default function Simulation() {
           <span className="text-xs text-mute">{t('Local Time (Baghdad)')}: <b className="num text-ink" dir="ltr">{fmtDateTime(cur.t)}</b> · {t('Day')} {dayNo + 1}/{days.length}
             <span className="num ms-1.5 rounded border border-line px-1 py-px text-[10px]" dir="ltr" title={t('All times on this page are Baghdad local time, converted from the UTC timestamps stored in the database.')}>{zoneLabel(cur.t)}</span></span>
         </div>
+        {secNote && (
+          <div role="status" className={cx('mt-2 flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs', secNote.kind === 'warning' ? 'border-yellow-500/60 bg-yellow-500/10 text-yellow-100' : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-100')}>
+            <span className="flex-1">{secNote.text}</span>
+            <button className="text-mute hover:text-ink" onClick={() => setSecNote(null)} aria-label={t('Close')}>×</button>
+          </div>
+        )}
         <input type="range" dir="ltr" aria-label={t('Timeline')} className="mt-2 w-full" min={0} max={recs.length - 1} value={idx} onChange={e => { setPlaying(false); go(Number(e.target.value)); }} />
       </div>
 
       {/* ------------------------------------------------ two independent alert systems */}
-      <div className="grid gap-3 xl:grid-cols-2">
+      {/* items-start: expanding one panel never stretches the other */}
+      <div className="grid items-start gap-3 md:grid-cols-2">
         <CurrentProblems alerts={currentAlerts} events={simEvents} wellName={well.name} catName={id => core.cat.get(id)?.name ?? 'Other Problems'} actions={base.data!.actions} U={U} canWrite={canWrite}
           onOpen={a => setOpenCurrent(a)} onEvent={patchEvent} tvdAt={md => (traj.length > 1 ? interpAtMd(traj, md)?.tvd ?? null : null)} />
         <section className={cx('rounded-lg border p-3', PANEL[result.panelColor].cls)} aria-label={t('Historical risk alerts')}>
@@ -328,36 +362,40 @@ export default function Simulation() {
             <span className="text-xs text-mute">· {result.matches.length} {t('historical risk indicator(s)')} · {result.consideredProblems} {t('historical problems from')} {result.historicalWells} {t('other well(s) checked')}</span>
           </div>
           {result.limited && <p className="mt-1 text-xs text-yellow-200">{t('Limited risk assessment: only')} {result.historicalWells} {t('other well(s) with drilling history are available, so the absence of alerts does not indicate low risk.')}</p>}
-          {result.matches.length > 0 && (
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {[...result.matches].sort((a, b) => Number((alerts[a.problem.id]?.status ?? 'new') !== 'new') - Number((alerts[b.problem.id]?.status ?? 'new') !== 'new')).slice(0, 6).map(m => {
+          {result.matches.length > 0 && (() => {
+            // most relevant first: proximity level, then the similarity of depth / formation / context, then the nearest depth
+            const ranked = [...result.matches].sort((a, b) => colorRank(b.color) - colorRank(a.color) || b.similarity - a.similarity || Math.abs(a.distanceFt) - Math.abs(b.distanceFt));
+            return <>
+              <ul className={cx('mt-2 space-y-1.5', histMore && 'max-h-[28rem] overflow-y-auto pe-1')}>{(histMore ? ranked : ranked.slice(0, 1)).map(m => {
                 const a = alerts[m.problem.id], tone = historicalTone(m.color), seen = a && a.status !== 'new';
                 const mat = materialized(m.problem, currentAlerts), acts = base.data!.actions.filter(x => x.problem_id === m.problem.id);
                 return (
-                  <button key={m.problem.id} onClick={() => setOpenMatch(m.problem.id)} className={cx('rounded-md border p-2.5 text-start text-xs hover:border-orange-300', tone === 'critical' ? 'border-orange-400/80 bg-orange-950/40' : tone === 'orange' ? 'border-orange-500/50 bg-panel/80' : 'border-yellow-500/50 bg-panel/80', seen && 'opacity-70')}>
-                    <div className="flex items-center gap-1.5"><Badge color={HIST_BADGE[tone]}>{t(tone === 'critical' ? 'critical proximity' : tone)}</Badge><b className="flex-1 truncate">{t('HISTORICAL OFFSET WELL – PREVIOUS PROBLEM WARNING')}</b><span className="num" title={t('Similarity score')}>{m.similarity}%</span></div>
-                    <dl className="num mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-mute">
-                      <div><dt className="inline">{t('Current well')}: </dt><dd className="inline text-ink">{well.name}</dd></div>
-                      <div><dt className="inline">{t('Historical well')}: </dt><dd className="inline text-ink">{m.well.name}</dd></div>
-                      <div><dt className="inline">{t('Previous problem')}: </dt><dd className="inline text-ink">{t(m.categoryName)}</dd></div>
-                      <div><dt className="inline">{t('Historical formation')}: </dt><dd className="inline text-ink">{m.problem.formation_name ?? '—'}</dd></div>
-                      <div><dt className="inline">{t('Historical depth')}: </dt><dd className="inline text-ink">{U.fdu(m.problem.md_top_ft)}</dd></div>
-                      <div><dt className="inline">{t('Current depth')}: </dt><dd className="inline text-ink">{U.fdu(cur.hole)}</dd></div>
-                      <div className="col-span-2"><dt className="inline">{t('Depth difference')}: </dt><dd className="inline text-ink">{U.fd(Math.abs(m.problem.md_top_ft - cur.hole))} {U.dl} {m.problem.md_top_ft >= cur.hole ? t('ahead') : t('above the bit (passed)')}</dd></div>
-                    </dl>
-                    <p className="mt-1 line-clamp-2 text-ink/80">{m.problem.description}</p>
-                    {acts.length > 0 && <p className="mt-0.5 line-clamp-2"><span className="text-mute">{t('Previous corrective actions')}:</span> {acts.map(x => x.action_text).join(' · ')}</p>}
-                    <p className="mt-0.5 text-[11px] text-mute">{t('Reason for matching')}: {m.reasons.slice(0, 3).join('; ')}</p>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {m.depthLevel && <Badge>{t('depth')}: {t(m.depthLevel)}</Badge>}{m.formationMatch && <Badge>{t('formation')}: {t(m.formationMatch)}</Badge>}
+                  <li key={m.problem.id}><button onClick={() => setOpenMatch(m.problem.id)} title={t('Open the historical problem report')}
+                    className={cx('w-full rounded-md border px-2.5 py-1.5 text-start text-xs hover:border-orange-300', tone === 'critical' ? 'border-orange-400/80 bg-orange-950/40' : tone === 'orange' ? 'border-orange-500/50 bg-panel/80' : 'border-yellow-500/50 bg-panel/80', seen && 'opacity-70')}>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge color={HIST_BADGE[tone]}>{t(tone === 'critical' ? 'critical proximity' : tone)}</Badge>
+                      <b className="truncate text-orange-100">{t(m.categoryName)}</b>
+                      <span className="text-mute">· {m.well.name}</span>
+                      <span className="flex-1" />
                       {a && <Badge color={a.status === 'new' ? 'yellow' : 'green'}>{t(a.status)}</Badge>}
-                      {a && a.outcome !== 'unknown' && <Badge color={a.outcome === 'occurred' ? 'red' : 'green'}>{t(a.outcome === 'occurred' ? 'materialized' : 'did not occur')}</Badge>}
                       {mat && <Badge color="red">{t('a similar problem is recorded in this well')}</Badge>}
+                      <span className="num" title={t('Similarity score')}>{m.similarity}%</span>
                     </div>
-                  </button>);
-              })}
-            </div>
-          )}
+                    <p className="num mt-0.5 text-mute">
+                      {U.fdu(m.problem.md_top_ft)} · {U.fd(Math.abs(m.problem.md_top_ft - cur.hole))} {U.dl} {m.problem.md_top_ft >= cur.hole ? t('ahead') : t('above the bit (passed)')}
+                      {histMore && m.problem.formation_name ? ` · ${m.problem.formation_name}` : ''}{histMore && m.problem.occurred_at ? ` · ${fmtDateTime(m.problem.occurred_at)}` : ''}
+                    </p>
+                    <p className="mt-0.5 line-clamp-1 text-ink/80">{m.problem.description}</p>
+                    {histMore && acts.length > 0 && <p className="mt-0.5 line-clamp-1"><span className="text-mute">{t('Previous corrective actions')}:</span> {acts.map(x => x.action_text).join(' · ')}</p>}
+                    {histMore && <p className="mt-0.5 line-clamp-1 text-[11px] text-mute">{t('Reason for matching')}: {m.reasons.slice(0, 3).join('; ')}</p>}
+                  </button></li>);
+              })}</ul>
+              {ranked.length > 1 && (
+                <button className="mt-1.5 text-xs font-semibold text-orange-200 hover:underline" aria-expanded={histMore} onClick={() => setHistMore(v => !v)}>
+                  {histMore ? t('Show less') : `${t('Show more')} (${ranked.length - 1})`}
+                </button>)}
+            </>;
+          })()}
           {result.matches.length > 0 && <p className="mt-2 text-[11px] text-mute">{t('These are warnings from other wells, not events of this well. Review the previous well\'s corrective actions and monitor the relevant drilling parameters.')}</p>}
         </section>
       </div>
