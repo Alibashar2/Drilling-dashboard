@@ -125,7 +125,7 @@ export default function Home() {
                 return (
                   <li key={a.id} className="flex items-start gap-2 text-[13px]">
                     <Badge color={ALERT_BADGE[a.level]}>{t(a.level)}</Badge>
-                    <span className="min-w-0 flex-1"><b>{core.well.get(a.well_id)?.name}</b>: {t(core.cat.get(p?.category_id ?? '')?.name ?? 'Problem')} — {core.well.get(p?.well_id ?? '')?.name} @ {U.fdu(p?.md_top_ft)} · {a.similarity}%<span className="block text-[11px] text-mute">{t(a.status)} · {fmtDateTime(a.updated_at)}</span></span>
+                    <span className="min-w-0 flex-1"><b>{core.well.get(a.well_id)?.name}</b>: {t(core.cat.get(p?.category_id ?? '')?.name ?? 'Problem')} — {core.well.get(p?.well_id ?? '')?.name} @ {U.fdu(p?.md_top_ft)}<span className="block text-[11px] text-mute">{t(a.status)} · {fmtDateTime(a.updated_at)}</span></span>
                   </li>);
               })}</ul> : <p className="text-[13px] text-mute">{t('No alerts recorded yet. Alerts are generated while a well is replayed in the drilling simulation.')}</p>}
             </Card>

@@ -33,8 +33,16 @@ export interface CurrentContext {
   holeSize: number | null; wellType: string | null; activity: string | null; bha: number | null;
   mudWeight: number | null;
   params: Record<string, number>;   // recent on-bottom averages
+  /** MD of the top of the current formation in THIS well (from its formation intervals), when known */
+  formationTopMd?: number | null;
+  /** formations this well has already drilled through and left (above the current formation) */
+  drilledFormations?: string[];
 }
-export interface HistProblem { problem: DrillingProblem; well: Well; categoryName: string }
+export interface HistProblem {
+  problem: DrillingProblem; well: Well; categoryName: string;
+  /** MD of the top of the problem's formation in the historical well, when known */
+  formationTopMd?: number | null;
+}
 
 export interface Component { key: keyof SimilarityWeights; label: string; score: number | null; weight: number; detail: string }
 export type DepthLevel = 'critical' | 'medium' | 'early';
@@ -43,6 +51,10 @@ export interface Match extends HistProblem {
   /** historical problem top minus current depth; positive = still ahead of the bit */
   distanceFt: number;
   depthBasis: 'md' | 'tvd';
+  /** distance used to order the warnings: 0 inside the interval; measured below the formation top when the two wells are aligned on it */
+  gapFt: number;
+  /** problem top minus bit, both measured below the top of the shared formation (MD in each well); null when not aligned */
+  alignedFt: number | null;
   formationMatch: 'current' | 'upcoming' | null;
   similarity: number;               // 0-100
   components: Component[];
@@ -76,22 +88,23 @@ export function matchProblems(
 ): MatchResult {
   const pool = history.filter(h => h.problem.well_id !== ctx.wellId && eligible(h.problem, cfg));
   const curForm = canon(ctx.formation);
+  const drilled = new Set((ctx.drilledFormations ?? []).map(f => canon(f)).filter((f): f is string => !!f && f !== curForm));
   const matches: Match[] = [];
 
   for (const h of pool) {
     const p = h.problem;
-    // ---- A. depth-based matching (MD by default; TVD only when both sides have it)
+    // ---- A. depth-based matching (MD by default; TVD only when both sides have it - MD is never compared with TVD)
     const useTvd = cfg.depthBasis === 'tvd' && ctx.tvd != null && p.tvd_ft != null;
     const cur = useTvd ? ctx.tvd! : ctx.md;
     const top = useTvd ? p.tvd_ft! : p.md_top_ft;
     const bottom = useTvd ? p.tvd_ft! : Math.max(p.md_bottom_ft ?? p.md_top_ft, p.md_top_ft);
     const ahead = top - cur;
     const inside = cur >= top && cur <= bottom;
-    const passed = cur > bottom + cfg.criticalFt;
+    const beyond = cur > bottom;   // the bit is deeper than the whole problem interval, on the same depth basis
     let depthLevel: DepthLevel | null = null;
-    if (inside || (!passed && ahead <= cfg.criticalFt)) depthLevel = 'critical';
-    else if (!passed && ahead <= cfg.mediumFt) depthLevel = 'medium';
-    else if (!passed && ahead <= cfg.earlyFt) depthLevel = 'early';
+    if (inside || (!beyond && ahead <= cfg.criticalFt)) depthLevel = 'critical';
+    else if (!beyond && ahead <= cfg.mediumFt) depthLevel = 'medium';
+    else if (!beyond && ahead <= cfg.earlyFt) depthLevel = 'early';
 
     // ---- B. formation-based matching (independent of depth)
     const pForm = canon(p.formation_name);
@@ -105,6 +118,28 @@ export function matchProblems(
       }
     }
     if (!depthLevel && !formationMatch) continue;
+
+    // ---- C. has this well already passed the problem? A passed problem leaves the active warnings (the record is untouched,
+    // and it comes back if the replay moves above it again). The geological context decides when it can:
+    //  - problem in the formation being drilled: both wells are aligned on the top of that formation (MD below the top in
+    //    each well), so formations at different depths in the two wells are compared correctly; without both tops the well
+    //    is still in that formation and the depth alone cannot tell, so the problem stays;
+    //  - problem in a formation still ahead of the bit: not passed, whatever the raw depths say;
+    //  - problem in a formation this well has already drilled through and left: passed;
+    //  - otherwise (formation not recorded on one side): passed once the bit is deeper than the problem interval.
+    let passed = beyond, gapFt = inside ? 0 : Math.abs(ahead), alignedFt: number | null = null;
+    if (formationMatch === 'current') {
+      if (ctx.formationTopMd != null && h.formationTopMd != null) {
+        const bitBelow = ctx.md - ctx.formationTopMd, pTop = p.md_top_ft - h.formationTopMd, pBottom = Math.max(p.md_bottom_ft ?? p.md_top_ft, p.md_top_ft) - h.formationTopMd;
+        alignedFt = pTop - bitBelow;
+        passed = bitBelow > pBottom;
+        gapFt = bitBelow >= pTop && bitBelow <= pBottom ? 0 : Math.abs(alignedFt);
+      } else passed = false;
+    } else if (formationMatch === 'upcoming') {
+      passed = false;
+      gapFt = Math.min(beyond ? Infinity : gapFt, upcomingTop! - ctx.md);
+    } else if (pForm && drilled.has(pForm)) passed = true;
+    if (passed) continue;
 
     // ---- similarity score
     const w = cfg.weights;
@@ -169,15 +204,14 @@ export function matchProblems(
     if (depthLevel) {
       reasons.push(inside
         ? `Current ${useTvd ? 'TVD' : 'MD'} is inside the interval where this problem occurred (${Math.round(top)}–${Math.round(bottom)} ft).`
-        : ahead >= 0
-          ? `The historical problem depth (${Math.round(top)} ft ${useTvd ? 'TVD' : 'MD'}) is ${Math.round(ahead)} ft ahead — inside the ${depthLevel} warning distance.`
-          : `The historical problem depth (${Math.round(top)} ft ${useTvd ? 'TVD' : 'MD'}) was passed ${Math.round(-ahead)} ft ago — still inside the critical window.`);
+        : `The historical problem depth (${Math.round(top)} ft ${useTvd ? 'TVD' : 'MD'}) is ${Math.round(ahead)} ft ahead — inside the ${depthLevel} warning distance.`);
     }
     if (formationMatch === 'current') reasons.push(`The well is currently in ${ctx.formation}, the formation where this problem occurred${p.formation_name !== ctx.formation ? ` (recorded there as ${p.formation_name})` : ''}.`);
+    if (alignedFt != null) reasons.push(`Measured from the top of ${p.formation_name} in each well, the problem was ${Math.round(p.md_top_ft - h.formationTopMd!)} ft below the top in ${h.well.name}; the bit is ${Math.round(ctx.md - ctx.formationTopMd!)} ft below it here (${alignedFt > 0 ? `${Math.round(alignedFt)} ft ahead` : 'inside that interval'}).`);
     if (formationMatch === 'upcoming') reasons.push(`${p.formation_name} is expected about ${Math.round(upcomingTop! - ctx.md)} ft ahead of the bit.`);
     for (const c of used) if (c.key !== 'formation' && c.key !== 'depth' && c.score! >= 0.8) reasons.push(`${c.label}: ${c.detail}.`);
 
-    matches.push({ ...h, depthLevel, distanceFt: ahead, depthBasis: useTvd ? 'tvd' : 'md', formationMatch, similarity, components: comps, reasons, color: 'yellow' });
+    matches.push({ ...h, depthLevel, distanceFt: ahead, depthBasis: useTvd ? 'tvd' : 'md', gapFt, alignedFt, formationMatch, similarity, components: comps, reasons, color: 'yellow' });
   }
 
   // colour: red = critical proximity, orange = several similar (same category) problems, yellow = single nearby problem
@@ -185,8 +219,9 @@ export function matchProblems(
   for (const m of matches) byCat.set(m.problem.category_id, (byCat.get(m.problem.category_id) ?? 0) + 1);
   for (const m of matches) m.color = m.depthLevel === 'critical' ? 'red' : (byCat.get(m.problem.category_id) ?? 0) >= 2 ? 'orange' : 'yellow';
   const rank = { red: 3, orange: 2, yellow: 1 } as const;
-  matches.sort((a, b) => rank[b.color] - rank[a.color] || b.similarity - a.similarity);
-  const panelColor: AlertColor = matches.length ? matches[0].color : 'green';
+  // closest problem first; at equal distance the existing relevance decides (proximity level, then similarity)
+  matches.sort((a, b) => a.gapFt - b.gapFt || rank[b.color] - rank[a.color] || b.similarity - a.similarity);
+  const panelColor: AlertColor = matches.reduce<AlertColor>((c, m) => (rank[m.color] > (c === 'green' ? 0 : rank[c]) ? m.color : c), 'green');
   return { matches, panelColor, limited: historicalWells < cfg.minHistoricalWells, historicalWells, consideredProblems: pool.length };
 }
 

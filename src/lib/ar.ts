@@ -326,6 +326,8 @@ export const AR: Record<string, string> = {
   'Previous / next 30 minutes': 'الثلاثون دقيقة السابقة / التالية', 'Previous / next 1 hour': 'الساعة السابقة / التالية',   'In the analysis window': 'ضمن نافذة التحليل', 'Problems recorded near this depth at another time': 'مشاكل مسجلة قرب هذا العمق في وقت آخر', 'context only; not used to explain the change': 'للسياق فقط؛ لا تُستخدم لتفسير التغير',
   'Click to select · drag or Shift + wheel to pan · Ctrl + wheel to zoom': 'انقر للتحديد · اسحب أو Shift + العجلة للتحريك · Ctrl + العجلة للتكبير', 'Click a point to select · drag or Shift + wheel to pan · Ctrl + wheel to zoom · ← → step': 'انقر نقطة لتحديدها · اسحب أو Shift + العجلة للتحريك · Ctrl + العجلة للتكبير · ← → للتنقل',
   'Local Time (Baghdad)': 'التوقيت المحلي (بغداد)', 'Baghdad': 'بغداد',
+  'inside the problem interval': 'داخل نطاق المشكلة', 'measured from the formation top': 'مقاساً من قمة التكوين', 'top of its formation': 'قمة تكوينها',
+  'above the bit': 'فوق الحفّارة', 'same formation, still being drilled': 'التكوين نفسه ما زال قيد الحفر', 'Compared': 'ما تمت مقارنته',
   'start not recorded': 'بدايته غير مسجلة', 'No hole sections recorded': 'لا توجد أقسام مسجلة', 'Go to the start of a hole section': 'الانتقال إلى بداية قسم من البئر',
   'Go to the start of the current section': 'الانتقال إلى بداية القسم الحالي', 'started': 'بدأ في', 'first report operation of this section': 'أول عملية لهذا القسم في التقرير',
   'first drilling record with this hole size': 'أول سجل حفر بهذا القطر', 'Close': 'إغلاق', 'Show less': 'عرض أقل', 'Open the historical problem report': 'فتح تقرير المشكلة التاريخية', 'earlier': 'سابقة',

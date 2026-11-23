@@ -7,7 +7,7 @@ import { loadCore } from '../lib/data';
 import { depthBasis, paramSnapshot, progressCurve, runPerf, segments, type ParamStat } from '../lib/kpi';
 import { colorRank, matchProblems, matchTypes, type CurrentContext, type Match } from '../lib/matching';
 import { interpAtMd, type TrajPoint } from '../lib/survey';
-import { actName, type DrillingProblem, type HistoricalAlert, type Rec } from '../lib/types';
+import { actName, type DrillingProblem, type FormationInterval, type HistoricalAlert, type Rec } from '../lib/types';
 import { fmt, fmtDateTime, fmtTime, localDay } from '../lib/units';
 import { dayRange, utcToWall, wallToUtc, zoneLabel } from '../lib/time';
 import { axis, chartBase, EChart } from '../components/EChart';
@@ -43,6 +43,13 @@ const PANEL = {
 } as const;
 const HIST_BADGE = { yellow: 'yellow', orange: 'orange', critical: 'orange' } as const;
 const EMPTY_EQ: Equip = { operations: [], runs: [], tools: [], casings: [], cementing: [], sections: [] };
+/** MD of the top of a formation in one well: the drilled interval of that formation containing the depth, else its first one. */
+function formationTop(ivs: FormationInterval[], name: string | null | undefined, md: number, canon: (n: string | null | undefined) => string | null): number | null {
+  const c = canon(name);
+  if (!c) return null;
+  const same = ivs.filter(i => canon(i.formation_name) === c);
+  return (same.find(i => md >= i.top_md_ft && md <= i.bottom_md_ft) ?? [...same].sort((a, b) => a.top_md_ft - b.top_md_ft)[0])?.top_md_ft ?? null;
+}
 
 export default function Simulation() {
   const { t, U } = usePrefs();
@@ -145,17 +152,24 @@ export default function Simulation() {
   const ctx: CurrentContext | null = useMemo(() => {
     if (!cur || !well || !base.data) return null;
     const tvd = cur.tvd_ft ?? (traj.length > 1 ? interpAtMd(traj, cur.hole)!.tvd : null);
+    // this well's drilled formation intervals: the top of the formation being drilled, and the formations already drilled through
+    const drilledIv = base.data.intervals.filter(i => i.well_id === well.id && !i.is_prognosis);
     return {
       wellId: well.id, md: cur.hole, tvd, formation: cur.formation_name,
       upcoming: base.data.intervals.filter(i => i.well_id === well.id && i.top_md_ft > cur.hole).map(i => ({ name: i.formation_name, topMd: i.top_md_ft })),
       holeSize: cur.hole_size_in ?? well.hole_size_in, wellType: well.well_type, activity: cur.activity_code, bha: cur.bha_number,
       mudWeight: cur.mud_weight_ppg, params: paramSnapshot(recs, idx),
+      formationTopMd: formationTop(drilledIv, cur.formation_name, cur.hole, base.data.canon),
+      drilledFormations: drilledIv.filter(i => i.bottom_md_ft <= cur.hole).map(i => i.formation_name),
     };
   }, [cur, well, base.data, traj, recs, idx]);
   const result = useMemo(() => {
     if (!ctx || !base.data) return null;
-    const { core, cfg, canon } = base.data;
-    const hist = core.problems.map(p => ({ problem: p, well: core.well.get(p.well_id)!, categoryName: core.cat.get(p.category_id)?.name ?? 'Other Problems' })).filter(h => h.well);
+    const { core, cfg, canon, intervals } = base.data;
+    const hist = core.problems.map(p => ({
+      problem: p, well: core.well.get(p.well_id)!, categoryName: core.cat.get(p.category_id)?.name ?? 'Other Problems',
+      formationTopMd: formationTop(intervals.filter(i => i.well_id === p.well_id && !i.is_prognosis), p.formation_name, p.md_top_ft, canon),
+    })).filter(h => h.well);
     return matchProblems(ctx, hist, cfg, canon, core.summaries.filter(s => s.well.id !== ctx.wellId && s.finalDepth != null).length);
   }, [ctx, base.data]);
 
@@ -363,8 +377,13 @@ export default function Simulation() {
           </div>
           {result.limited && <p className="mt-1 text-xs text-yellow-200">{t('Limited risk assessment: only')} {result.historicalWells} {t('other well(s) with drilling history are available, so the absence of alerts does not indicate low risk.')}</p>}
           {result.matches.length > 0 && (() => {
-            // most relevant first: proximity level, then the similarity of depth / formation / context, then the nearest depth
-            const ranked = [...result.matches].sort((a, b) => colorRank(b.color) - colorRank(a.color) || b.similarity - a.similarity || Math.abs(a.distanceFt) - Math.abs(b.distanceFt));
+            // only problems not yet passed, closest to the bit first (matching order); similarity is used for ranking only, never shown
+            const ranked = result.matches;
+            const where = (m: Match) => m.gapFt === 0 ? `${t('inside the problem interval')}${m.alignedFt != null ? ` · ${t('measured from the formation top')}` : ''}`
+              : m.alignedFt != null ? `${U.fd(m.alignedFt)} ${U.dl} ${t('ahead')} · ${t('measured from the formation top')}`
+              : m.formationMatch === 'upcoming' && (m.distanceFt < 0 || m.gapFt < m.distanceFt) ? `${U.fd(m.gapFt)} ${U.dl} ${t('ahead')} · ${t('top of its formation')}`
+              : m.distanceFt < 0 ? `${U.fd(-m.distanceFt)} ${U.dl} ${t('above the bit')} · ${t('same formation, still being drilled')}`
+              : `${U.fd(m.distanceFt)} ${U.dl} ${t('ahead')}`;
             return <>
               <ul className={cx('mt-2 space-y-1.5', histMore && 'max-h-[28rem] overflow-y-auto pe-1')}>{(histMore ? ranked : ranked.slice(0, 1)).map(m => {
                 const a = alerts[m.problem.id], tone = historicalTone(m.color), seen = a && a.status !== 'new';
@@ -379,11 +398,10 @@ export default function Simulation() {
                       <span className="flex-1" />
                       {a && <Badge color={a.status === 'new' ? 'yellow' : 'green'}>{t(a.status)}</Badge>}
                       {mat && <Badge color="red">{t('a similar problem is recorded in this well')}</Badge>}
-                      <span className="num" title={t('Similarity score')}>{m.similarity}%</span>
                     </div>
                     <p className="num mt-0.5 text-mute">
-                      {U.fdu(m.problem.md_top_ft)} · {U.fd(Math.abs(m.problem.md_top_ft - cur.hole))} {U.dl} {m.problem.md_top_ft >= cur.hole ? t('ahead') : t('above the bit (passed)')}
-                      {histMore && m.problem.formation_name ? ` · ${m.problem.formation_name}` : ''}{histMore && m.problem.occurred_at ? ` · ${fmtDateTime(m.problem.occurred_at)}` : ''}
+                      <span className="text-ink">{m.depthBasis === 'tvd' ? `${U.fdu(m.problem.tvd_ft)} TVD` : `${U.fdu(m.problem.md_top_ft)} MD`}</span> · {where(m)}
+                      {m.problem.formation_name ? ` · ${m.problem.formation_name}` : ''}{histMore && m.problem.occurred_at ? ` · ${fmtDateTime(m.problem.occurred_at)}` : ''}
                     </p>
                     <p className="mt-0.5 line-clamp-1 text-ink/80">{m.problem.description}</p>
                     {histMore && acts.length > 0 && <p className="mt-0.5 line-clamp-1"><span className="text-mute">{t('Previous corrective actions')}:</span> {acts.map(x => x.action_text).join(' · ')}</p>}

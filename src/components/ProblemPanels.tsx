@@ -42,16 +42,15 @@ export function ProblemReport({ problem: p, well, category, match, ctx, alert, o
         <div className="rounded-md border border-line bg-panel2/50 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge color={ALERT_BADGE[match.color]}>{t('Historical Drilling Risk Detected')}</Badge>
-            <Badge>{t('Similarity')} {match.similarity}%</Badge>
             {alert && <Badge color={alert.status === 'new' ? 'yellow' : 'green'}>{t(alert.status === 'new' ? 'Not yet acknowledged' : alert.status === 'acknowledged' ? 'Acknowledged' : 'Reviewed')}</Badge>}
           </div>
           <p className="mt-2 text-[13px] text-mute">{t('This is a historical risk indicator based on previous wells. It does not mean the problem will occur.')}</p>
           <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-mute">{t('Why this event was matched')}</h4>
           <ul className="mt-1 list-disc space-y-0.5 ps-5 text-[13px]">{match.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           <table className="mt-3 w-full text-xs">
-            <thead><tr className="text-mute"><th className="py-1 text-start font-medium">{t('Similarity component')}</th><th className="text-end font-medium">{t('Weight')}</th><th className="text-end font-medium">{t('Score')}</th><th className="ps-3 text-start font-medium">{t('Detail')}</th></tr></thead>
+            <thead><tr className="text-mute"><th className="py-1 text-start font-medium">{t('Compared')}</th><th className="ps-3 text-start font-medium">{t('Detail')}</th></tr></thead>
             <tbody>{match.components.map(c => (
-              <tr key={c.key} className="border-t border-line/50"><td className="py-1">{t(c.label)}</td><td className="num text-end">{c.weight}</td><td className="num text-end">{c.score == null ? t('n/a') : `${Math.round(c.score * 100)}%`}</td><td className="ps-3 text-mute">{c.detail}</td></tr>
+              <tr key={c.key} className="border-t border-line/50"><td className="py-1">{t(c.label)}</td><td className="ps-3 text-mute">{c.detail}</td></tr>
             ))}</tbody>
           </table>
           {ctx && (
