@@ -169,8 +169,8 @@ export function CompareExplorer({ wells, core, canon }: { wells: { well: Well; c
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-mute">
           {series.map(s => <span key={s.wellId} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} /><span className="text-ink">{s.name}</span> · {s.on.length} {t('drilling records')}</span>)}
-          <span>○ {t('hollow point = depth spread across one report entry')}</span>
-          <span>{t('Click a point to select · drag or Shift + wheel to pan · Ctrl + wheel to zoom · ← → step')}</span>
+          <span>○ {t('hollow point (when zoomed in) = depth spread across one report entry')}</span>
+          <span>{t('Click a point to select · wheel or drag to scroll the depth · Ctrl + wheel to zoom · ↑ ↓ step')}</span>
         </div>
         {active && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-cyan-500/30 bg-cyan-500/5 px-3 py-1.5 text-xs">
           <span className="text-mute">{t('Selected')}:</span><b>{t(PARAM[active.origin].label)}</b> @ <b className="num">{keyTxt(active.key)}</b>
@@ -181,8 +181,9 @@ export function CompareExplorer({ wells, core, canon }: { wells: { well: Well; c
       </Card>
 
       <div className="grid items-start gap-3 2xl:grid-cols-[minmax(0,1fr)_minmax(420px,34%)]">
-        <div className="min-w-0 space-y-3">
-          {!shown.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-[13px] text-mute">{t('No parameter chart is shown. Choose parameters above.')}</p>}
+        {/* well-log tracks side by side; each one scrolls through the depth on its own */}
+        <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(250px,1fr))] items-start gap-3">
+          {!shown.length && <p className="col-span-full rounded-lg border border-dashed border-line p-6 text-center text-[13px] text-mute">{t('No parameter chart is shown. Choose parameters above.')}</p>}
           {shown.map(p => {
             const size = sizes[p] ?? 'normal', isMax = max === p, s = sel[p] ?? null;
             const group = syncTargets(p, mode, custom);
@@ -202,7 +203,7 @@ export function CompareExplorer({ wells, core, canon }: { wells: { well: Well; c
                   </div>
                 </header>
                 {(size !== 'collapsed' || isMax) && (
-                  <div className={cx('px-2 pb-2', isMax ? 'min-h-0 flex-1' : size === 'expanded' ? 'h-[440px]' : 'h-[210px] sm:h-[250px]')}>
+                  <div className={cx('px-1 pb-2', isMax ? 'min-h-0 flex-1' : size === 'expanded' ? 'h-[860px]' : 'h-[560px]')}>
                     {hasData(p)
                       ? <ParamChart p={p} series={chartData[p]} axis={axis} U={U} t={t} sel={s} isOrigin={!!s && s.origin === p} tol={tol} zoom={zooms.current.get(p) ?? null}
                           onPick={pick} onStep={step} onClear={clear} onZoom={onZoom} register={register} label={`${t(PARAM[p].label)} ${t('chart')}`} />
