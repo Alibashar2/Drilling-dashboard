@@ -75,6 +75,11 @@ analysis panel: every compared well at the selected depth or time, before-and-af
 problems, and an interpretation in which each statement is marked confirmed, data-supported or possible.
 See [docs/WELL_COMPARISON.md](docs/WELL_COMPARISON.md).
 
+**KPI Dashboard** calculates ROP per section and per formation, casing and BHA tripping speed and BOP nipple up / down
+time for all wells, one well, or one of its sections or formations. Sections, formations, BHA runs and casing sizes come
+from each well's own data; every figure opens its formula, included records and excluded records with the reason, and
+exports to PDF / Excel with the active filters. See [docs/KPI_DASHBOARD.md](docs/KPI_DASHBOARD.md).
+
 The same engine runs outside the browser:
 
 ```bash

@@ -12,6 +12,7 @@ const Wells = lazy(() => import('./pages/Wells'));
 const WellDetail = lazy(() => import('./pages/WellDetail'));
 const Problems = lazy(() => import('./pages/Problems'));
 const Compare = lazy(() => import('./pages/Compare'));
+const KpiDashboard = lazy(() => import('./pages/KpiDashboard'));
 const Estimate = lazy(() => import('./pages/Estimate'));
 const Reports = lazy(() => import('./pages/Reports'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/wells/:id" element={<WellDetail />} />
           <Route path="/problems" element={<Problems />} />
           <Route path="/compare" element={<Compare />} />
+          <Route path="/kpi" element={<KpiDashboard />} />
           <Route path="/estimate" element={<Estimate />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/settings" element={<SettingsPage />} />
