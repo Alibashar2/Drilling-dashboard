@@ -4,7 +4,7 @@ import { counted } from './data';
 import type { EstimateResult } from './estimate';
 import { breakdown, groupBy, segments, sum, type WellSummary } from './kpi';
 import { actName, STATUS_LABEL, type CorrectiveAction, type DailyReport, type DrillingProblem, type FormationInterval, type Rec, type Well, type WellSection } from './types';
-import { fmt, fmtDateTime, fmtTime, localDay, type Units } from './units';
+import { fmt, fmtDateTime, fmtTime, localDay, UNITS, type Units } from './units';
 import { zoneLabel } from './time';
 
 type Cell = string | number | null;
@@ -28,9 +28,10 @@ export function problemRow(p: DrillingProblem, core: Core, actions: CorrectiveAc
     actions.filter(a => a.problem_id === p.id).map(a => a.action_text).join('; ') || null, p.lessons_learned];
 }
 
-export const dailyCols = (U: Units) => ['Day', 'Date', `From (${U.dl})`, `To (${U.dl})`, `Footage (${U.dl})`, `ROP (${U.rl})`, 'Drilling h', 'Connection h', 'Circulating h', 'Tripping h', 'Other h', 'NPT h', 'WOB klb', 'RPM', 'Torque ft-lb', 'SPP psi', 'Flow gpm', 'MW ppg', 'Formations'];
+/** Daily performance columns. WOB is shown in metric tonnes (stored in klb; 1 t = 2.20462 klb). */
+export const dailyCols = (U: Units) => ['Day', 'Date', `From (${U.dl})`, `To (${U.dl})`, `Footage (${U.dl})`, `ROP (${U.rl})`, 'Drilling h', 'Connection h', 'Circulating h', 'Tripping h', 'Other h', 'NPT h', 'WOB ton', 'RPM', 'Torque ft-lb', 'SPP psi', 'Flow gpm', 'MW ppg', 'Formations'];
 export const dailyRow = (d: DailyReport, U: Units): Cell[] => [d.day_number, String(d.report_date).slice(0, 10), r1(U.d(d.start_md_ft), 0), r1(U.d(d.end_md_ft), 0), r1(U.d(d.footage_ft), 0), r1(U.r(d.avg_rop_fph)),
-  r1(d.drilling_hours), r1(d.connection_hours), r1(d.circulating_hours), r1(d.tripping_hours), r1(d.other_hours), r1(d.npt_hours), r1(d.avg_wob_klb), r1(d.avg_rpm, 0), r1(d.avg_torque_ftlb, 0), r1(d.avg_spp_psi, 0), r1(d.avg_flow_gpm, 0), r1(d.mud_weight_ppg), d.formations];
+  r1(d.drilling_hours), r1(d.connection_hours), r1(d.circulating_hours), r1(d.tripping_hours), r1(d.other_hours), r1(d.npt_hours), r1(d.avg_wob_klb == null ? null : d.avg_wob_klb / UNITS.force.tonne), r1(d.avg_rpm, 0), r1(d.avg_torque_ftlb, 0), r1(d.avg_spp_psi, 0), r1(d.avg_flow_gpm, 0), r1(d.mud_weight_ppg), d.formations];
 
 /** On-bottom performance grouped by an arbitrary key (formation, hole size...). */
 export function perfBy(recs: Rec[], key: (r: Rec) => string | null) {

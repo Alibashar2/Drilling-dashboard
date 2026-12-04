@@ -1,24 +1,23 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import * as repo from '../db/repo';
 import { useAuth, usePrefs } from '../lib/context';
 import { counted, loadCore } from '../lib/data';
 import { mean, sum } from '../lib/kpi';
-import { fmt, fmtDateTime } from '../lib/units';
+import { fmt } from '../lib/units';
 import { axis, chartBase, EChart, PALETTE } from '../components/EChart';
-import { Badge, Button, Card, Empty, Notice, PageHeader, Spinner, Stat, useAction, useAsync } from '../components/ui';
-import { ALERT_BADGE } from '../components/ProblemPanels';
+import { Button, Card, Empty, Notice, PageHeader, Spinner, Stat, useAction, useAsync } from '../components/ui';
 import { loadDemo } from '../demo/load';
+import { BookOpen, FileDown } from 'lucide-react';
+import { exportCatalogPdf } from '../lib/catalog';
 
 export default function Home() {
   const { t, U } = usePrefs();
   const { canWrite } = useAuth();
   const nav = useNavigate();
   const { data, loading, error, reload } = useAsync(async () => {
-    const [core, alerts, activity] = await Promise.all([loadCore(), repo.listAlerts(), repo.recentActivity(10)]);
-    return { core, alerts, activity };
+    return { core: await loadCore() };
   }, []);
-  const demo = useAction();
+  const demo = useAction(), catalog = useAction();
 
   const v = useMemo(() => {
     if (!data) return null;
@@ -76,7 +75,7 @@ export default function Home() {
 
   if (loading && !data) return <Spinner label={t('Loading…')} />;
   if (error || !data || !v) return <Notice kind="error">{error}</Notice>;
-  const { core, alerts, activity } = data;
+  const { core } = data;
 
   return (
     <div className="space-y-4">
@@ -88,6 +87,20 @@ export default function Home() {
           {canWrite && <Button onClick={() => nav('/add-well')}>{t('Add New Well')}</Button>}
         </>}
       />
+
+      <Card>
+        <div className="flex flex-wrap items-center gap-3 pt-3">
+          <BookOpen size={22} className="shrink-0 text-cyan-300" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold">{t('Platform catalog (PDF)')}</div>
+            <p className="text-xs text-mute">{t('Every module of the platform, where each parameter comes from, how every figure and estimate is calculated, and a snapshot of the wells in this database.')}</p>
+          </div>
+          <Button variant="primary" disabled={catalog.busy} onClick={() => catalog.run(() => exportCatalogPdf(core.summaries, U.depthUnit))}>
+            <FileDown size={14} />{catalog.busy ? t('Preparing…') : t('Download catalog')}
+          </Button>
+          {catalog.error && <span className="w-full text-xs text-rose-300">{catalog.error}</span>}
+        </div>
+      </Card>
 
       {core.wells.some(w => w.is_demo) && <Notice kind="warn">{t('Sample data is loaded. Wells marked "(Sample)" / DEMO are synthetic and for demonstration only - they are not real drilling data. Remove them in Settings → Data management.')}</Notice>}
 
@@ -110,29 +123,14 @@ export default function Home() {
             <Stat label={t('Best performing well')} value={<span className="text-base">{v.best?.well.name ?? '—'}</span>} sub={v.best ? `${U.fr(v.best.avgRop)} ${U.rl} · ${t('highest average ROP')}` : undefined} />
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-3">
-            <Card title={t('Wells currently being monitored')} className="xl:col-span-1">
+          <div className="grid gap-4">
+            <Card title={t('Wells currently being monitored')}>
               {v.active.length ? <ul className="space-y-3">{v.active.map(s => (
                 <li key={s.well.id}>
                   <div className="flex items-center justify-between gap-2 text-[13px]"><Link to={`/simulation?well=${s.well.id}`} className="font-medium text-cyan-200 hover:underline">{s.well.name}</Link><span className="num text-mute">{U.fdu(s.finalDepth)} / {U.fdu(s.well.target_depth_ft)}</span></div>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-bg"><div className="h-full rounded-full bg-cyan-500" style={{ width: `${s.progress ?? 0}%` }} /></div>
                   <div className="num mt-1 text-[11px] text-mute">{fmt(s.progress, 1)}% · {fmt(s.days, 1)} {t('days')} · {t('last data')} {s.lastDate ?? '—'}</div>
                 </li>))}</ul> : <p className="text-[13px] text-mute">{t('No active wells.')}</p>}
-            </Card>
-            <Card title={t('Recent drilling alerts')} right={<Link to="/simulation" className="text-cyan-300 hover:underline">{t('Simulation')} →</Link>}>
-              {alerts.length ? <ul className="space-y-2">{alerts.slice(0, 6).map(a => {
-                const p = core.problems.find(x => x.id === a.problem_id);
-                return (
-                  <li key={a.id} className="flex items-start gap-2 text-[13px]">
-                    <Badge color={ALERT_BADGE[a.level]}>{t(a.level)}</Badge>
-                    <span className="min-w-0 flex-1"><b>{core.well.get(a.well_id)?.name}</b>: {t(core.cat.get(p?.category_id ?? '')?.name ?? 'Problem')} — {core.well.get(p?.well_id ?? '')?.name} @ {U.fdu(p?.md_top_ft)}<span className="block text-[11px] text-mute">{t(a.status)} · {fmtDateTime(a.updated_at)}</span></span>
-                  </li>);
-              })}</ul> : <p className="text-[13px] text-mute">{t('No alerts recorded yet. Alerts are generated while a well is replayed in the drilling simulation.')}</p>}
-            </Card>
-            <Card title={t('Recent activities')}>
-              {activity.length ? <ul className="space-y-1.5 text-[13px]">{activity.map(a => (
-                <li key={a.id} className="flex gap-2"><span className="num w-28 shrink-0 text-[11px] leading-5 text-mute">{fmtDateTime(a.ts)}</span><span className="min-w-0 flex-1">{t(a.action)}{a.detail && <span className="text-mute"> — {a.detail}</span>}</span></li>
-              ))}</ul> : <p className="text-[13px] text-mute">{t('No activity yet.')}</p>}
             </Card>
           </div>
 

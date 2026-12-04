@@ -10,6 +10,7 @@ import { fmt, localDay } from '../lib/units';
 import { axis, chartBase, EChart, PALETTE } from '../components/EChart';
 import { ExportButtons } from '../components/ReportView';
 import { Badge, Button, Card, Chips, DataTable, Empty, Field, Input, Notice, PageHeader, Select, Spinner, Stat, useAction, useAsync } from '../components/ui';
+import { DateInput } from '../components/DateInput';
 
 interface Row { size: string; top: string; bottom: string }
 const CONF = { High: 'green', Medium: 'yellow', Low: 'orange', 'Insufficient data': 'red' } as const;
@@ -91,7 +92,7 @@ export default function Estimate() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('Plan source')} className="sm:col-span-2"><Select value={source} onChange={e => setSource(e.target.value)}><option value="manual">{t('Enter planned sections manually')}</option>{core.wells.map(w => <option key={w.id} value={w.id}>{t('Use sections of')} {w.name}</option>)}</Select></Field>
               <Field label={t('Well type')}><Select value={wellType} onChange={e => setWellType(e.target.value)}>{WELL_TYPES.map(x => <option key={x} value={x}>{t(x)}</option>)}</Select></Field>
-              <Field label={t('Spud date')}><Input type="date" value={spud} onChange={e => setSpud(e.target.value)} /></Field>
+              <Field label={t('Spud date')}><DateInput value={spud} onChange={setSpud} /></Field>
             </div>
             <table className="mt-3 w-full text-[13px]">
               <thead><tr className="text-[11px] uppercase tracking-wide text-mute"><th className="py-1 text-start font-medium">{t('Hole Size')} (in)</th><th className="text-start font-medium">{t('From')} ({U.dl})</th><th className="text-start font-medium">{t('To')} ({U.dl})</th><th /></tr></thead>

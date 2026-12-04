@@ -11,6 +11,7 @@ import type { Correction } from '../import/smart/incell';
 import CellValues from './CellValues';
 import { inch } from './SimPanels';
 import { Badge, Button, cx, Notice, Select, Stat, Tabs, useAction } from './ui';
+import { DateInput } from './DateInput';
 
 const STATUS_COLOR: Record<Status | 'missing', string> = { confirmed: 'green', inferred: 'cyan', suspected: 'yellow', missing: 'gray' };
 const STATUS_TEXT: Record<Status | 'missing', string> = { confirmed: 'Confirmed', inferred: 'Inferred', suspected: 'Suspected', missing: 'Missing' };
@@ -203,7 +204,7 @@ export default function ExtractionReport({ ex, overrides, setOverrides, acceptNp
             <div className="rounded-md border border-yellow-500/40 p-3">
               <b className="text-[13px]">{t('Report date not found')}</b>
               <p className="mt-1 text-xs text-mute">{t('The operations have clock times but the workbook gives no report date. Enter the date of the report.')}</p>
-              <input type="date" className="mt-2 h-9 rounded-md border border-line bg-bg/70 px-2 text-sm" value={fallbackDate} onChange={e => setFallbackDate(e.target.value)} />
+              <DateInput className="mt-2 w-48" value={fallbackDate} onChange={setFallbackDate} />
             </div>
           )}
           {ex.unresolved.length > 0 && (

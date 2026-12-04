@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import * as repo from '../db/repo';
 import { useAuth, usePrefs } from '../lib/context';
@@ -6,9 +6,9 @@ import { detectAnomalies, type AnomalyCandidate } from '../lib/anomaly';
 import { loadCore } from '../lib/data';
 import { groupBy } from '../lib/kpi';
 import { buildProblems } from '../lib/reports';
-import { SEVERITIES, STATUS_LABEL, type DrillingProblem, type ProblemStatus } from '../lib/types';
+import { STATUS_LABEL, type DrillingProblem, type ProblemStatus } from '../lib/types';
 import { fmt, fmtDateTime } from '../lib/units';
-import { ProblemForm, ProblemReport, SEV_COLOR, STATUS_COLOR } from '../components/ProblemPanels';
+import { ProblemForm, ProblemReport, STATUS_COLOR } from '../components/ProblemPanels';
 import { ExportButtons } from '../components/ReportView';
 import { Badge, Button, Card, DataTable, Empty, Input, Modal, Notice, PageHeader, Select, Spinner, Tabs, useAction, useAsync } from '../components/ui';
 
@@ -19,15 +19,24 @@ export default function Problems() {
   const { canWrite } = useAuth();
   const { data, loading, error, reload } = useAsync(async () => ({ core: await loadCore(), actions: await repo.listActions() }), []);
   const [tab, setTab] = useState<Tab>('register');
-  const [f, setF] = useState({ well: '', cat: '', status: '', sev: '', q: '' });
+  const [f, setF] = useState({ well: '', cat: '', status: '', q: '' });
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<Partial<DrillingProblem> | null>(null);
   const [scanWell, setScanWell] = useState('');
   const [cands, setCands] = useState<{ wellId: string; list: AnomalyCandidate[] } | null>(null);
   const scan = useAction();
 
+  // categories offered in the filter: only those with problem records in the selected well (all wells: anywhere)
+  const catOptions = useMemo(() => {
+    if (!data) return [];
+    const used = new Set(data.core.problems.filter(p => !f.well || p.well_id === f.well).map(p => p.category_id));
+    return data.core.categories.filter(c => used.has(c.id));
+  }, [data, f.well]);
+  // a category with no record in the newly selected well (or no longer any record) falls back to "All categories"
+  useEffect(() => { if (data && f.cat && !catOptions.some(c => c.id === f.cat)) setF(x => ({ ...x, cat: '' })); }, [data, f.cat, catOptions]);
+
   const rows = useMemo(() => (data?.core.problems ?? []).filter(p =>
-    (!f.well || p.well_id === f.well) && (!f.cat || p.category_id === f.cat) && (!f.status || p.status === f.status) && (!f.sev || p.severity === f.sev) &&
+    (!f.well || p.well_id === f.well) && (!f.cat || p.category_id === f.cat) && (!f.status || p.status === f.status) &&
     (!f.q || `${p.problem_code} ${p.description} ${p.formation_name} ${p.root_cause} ${p.lessons_learned}`.toLowerCase().includes(f.q.toLowerCase()))), [data, f]);
 
   if (loading && !data) return <Spinner label={t('Loading…')} />;
@@ -64,7 +73,7 @@ export default function Problems() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {(['confirmed', 'suspected', 'anomaly', 'dismissed'] as ProblemStatus[]).map(s => (
-          <button key={s} onClick={() => { setTab('register'); setF({ ...f, status: f.status === s ? '' : s }); }} className="rounded-md border border-line bg-panel2/60 px-3 py-2.5 text-start hover:border-slate-500">
+          <button key={s} onClick={() => { setTab('register'); setF({ ...f, status: f.status === s ? '' : s }); }} aria-pressed={f.status === s} className={`rounded-md border bg-panel2/60 px-3 py-2.5 text-start hover:border-slate-500 ${f.status === s ? 'border-cyan-500/70' : 'border-line'}`}>
             <div className="text-[11px] text-mute">{t(STATUS_LABEL[s])}</div><div className="num text-xl font-semibold">{core.problems.filter(p => p.status === s).length}</div>
           </button>))}
       </div>
@@ -75,22 +84,18 @@ export default function Problems() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-52 flex-1"><Search size={14} className="absolute start-2.5 top-2.5 text-mute" /><Input className="ps-8" placeholder={t('Search description, formation, root cause, lessons')} value={f.q} onChange={e => setF({ ...f, q: e.target.value })} /></div>
           {tab === 'register' && <>
-            <Select className="w-44" aria-label={t('Well')} value={f.well} onChange={e => setF({ ...f, well: e.target.value })}><option value="">{t('All wells')}</option>{core.wells.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
-            <Select className="w-48" aria-label={t('Problem category')} value={f.cat} onChange={e => setF({ ...f, cat: e.target.value })}><option value="">{t('All categories')}</option>{core.categories.map(c => <option key={c.id} value={c.id}>{t(c.name)}</option>)}</Select>
-            <Select className="w-44" aria-label={t('Classification')} value={f.status} onChange={e => setF({ ...f, status: e.target.value })}><option value="">{t('All classifications')}</option>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</Select>
-            <Select className="w-36" aria-label={t('Severity')} value={f.sev} onChange={e => setF({ ...f, sev: e.target.value })}><option value="">{t('All severities')}</option>{SEVERITIES.map(s => <option key={s} value={s}>{t(s)}</option>)}</Select>
+            <Select className="w-44" aria-label={t('Well')} value={f.well} onChange={e => { const well = e.target.value; setF({ ...f, well, cat: f.cat && core.problems.some(p => p.category_id === f.cat && (!well || p.well_id === well)) ? f.cat : '' }); }}><option value="">{t('All wells')}</option>{core.wells.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
+            <Select className="w-48" aria-label={t('Problem category')} value={f.cat} onChange={e => setF({ ...f, cat: e.target.value })}><option value="">{t('All categories')}</option>{catOptions.map(c => <option key={c.id} value={c.id}>{t(c.name)}</option>)}</Select>
           </>}
         </div>
       )}
 
       {tab === 'register' && (
         <Card pad={false}>
-          <DataTable rowKey={p => p.id} rows={rows} onRowClick={p => setOpen(p.id)} empty={t('No problems match the filters')} columns={[
+          <DataTable rowKey={p => p.id} rows={rows} onRowClick={p => setOpen(p.id)} empty={f.well && !core.problems.some(p => p.well_id === f.well) ? t('No problems are recorded for this well.') : t('No problems match the filters')} columns={[
             { key: 'id', label: t('Problem ID'), value: p => p.problem_code, className: 'num text-xs text-mute whitespace-nowrap' },
             { key: 'w', label: t('Well'), value: p => core.well.get(p.well_id)?.name },
             { key: 'c', label: t('Problem category'), value: p => core.cat.get(p.category_id)?.name, render: p => <span className="font-medium">{t(core.cat.get(p.category_id)?.name ?? '')}</span> },
-            { key: 'st', label: t('Classification'), value: p => p.status, render: p => <Badge color={STATUS_COLOR[p.status]}>{t(STATUS_LABEL[p.status])}</Badge> },
-            { key: 'sev', label: t('Severity'), value: p => SEVERITIES.indexOf(p.severity), render: p => <Badge color={SEV_COLOR[p.severity]}>{t(p.severity)}</Badge> },
             { key: 'dt', label: t('Date and time'), value: p => p.occurred_at, render: p => <span className="num whitespace-nowrap">{fmtDateTime(p.occurred_at)}</span> },
             { key: 'md', label: `MD (${U.dl})`, align: 'end', value: p => p.md_top_ft, render: p => U.fd(p.md_top_ft) },
             { key: 'tvd', label: `TVD (${U.dl})`, align: 'end', value: p => p.tvd_ft, render: p => U.fd(p.tvd_ft) },

@@ -15,6 +15,7 @@ import { downloadSampleImportFile } from '../demo/load';
 import { downloadMessyReport } from '../demo/messyReport';
 import ExtractionReport from '../components/ExtractionReport';
 import { Badge, Button, Card, cx, Field, Input, Notice, PageHeader, Select, Tabs, useAction, useAsync } from '../components/ui';
+import { DateInput } from '../components/DateInput';
 
 const SEV = { error: 'red', warning: 'yellow', info: 'gray' } as const;
 
@@ -184,8 +185,8 @@ export default function AddWell() {
           <Field label={`${t('Well ID')} *`} hint={t('Must be unique')}><Input {...inp('well_code')} dir="ltr" /></Field>
           <Field label={t('Field')}><Input {...inp('field')} /></Field>
           <Field label={t('Oilfield location')}><Input {...inp('location')} /></Field>
-          <Field label={t('Spud date')}><Input type="date" {...inp('spud_date')} /></Field>
-          <Field label={t('Planned completion date')}><Input type="date" {...inp('planned_completion_date')} /></Field>
+          <Field label={t('Spud date')}><DateInput value={w.spud_date} onChange={v => setW(s => ({ ...s, spud_date: v }))} /></Field>
+          <Field label={t('Planned completion date')}><DateInput value={w.planned_completion_date} onChange={v => setW(s => ({ ...s, planned_completion_date: v }))} /></Field>
           <Field label={t('Depth unit of this well')} hint={t('Used for target depth and checked against the file')}>
             <Select {...inp('unit')}><option value="ft">{t('feet (ft)')}</option><option value="m">{t('metres (m)')}</option></Select>
           </Field>

@@ -38,7 +38,7 @@ export function Button({ variant = 'default', size = 'md', className, ...p }: Bt
 
 const base = 'rounded-md border border-line bg-bg/70 px-2.5 text-sm text-ink placeholder:text-mute/60 outline-none focus:border-cyan-500/70 disabled:opacity-50';
 /** Default height / full width apply only when the caller has not passed its own h-* / w-* class. */
-const field = (className?: string, h = 'h-9') => cx(base, !/(^|\s)h-/.test(className ?? '') && h, !/(^|\s)w-/.test(className ?? '') && 'w-full', className);
+export const field = (className?: string, h = 'h-9') => cx(base, !/(^|\s)h-/.test(className ?? '') && h, !/(^|\s)w-/.test(className ?? '') && 'w-full', className);
 export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={field(className)} />;
 export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(field(className), 'pe-7')} />;
 export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(field(className, 'min-h-20'), 'py-2')} />;

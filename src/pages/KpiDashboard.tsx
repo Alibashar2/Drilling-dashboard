@@ -1,19 +1,19 @@
 // KPI Dashboard: ROP per section / formation, casing and BHA tripping speed, BOP nipple up / down time - calculated from each
 // well's own stored data (src/lib/kpiDashboard.ts). Sections, formations, BHA runs and casing sizes in the filters are the
 // ones present in the data; a KPI that the data cannot support is shown as "Insufficient Data", never estimated.
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as repo from '../db/repo';
 import { usePrefs } from '../lib/context';
 import { loadCore } from '../lib/data';
-import { bopEvents, cards, NA_BHA, NA_FORMATION, NA_SECTION, NO_FILTERS, ropPerFormation, ropPerSection, tripOps, tripRows, wellFormations, wellSections,
+import { bopEvents, cards, NA_BHA, NA_FORMATION, NA_SECTION, NO_FILTERS, ropPerFormation, ropPerSection, tripRows, wellFormations, wellSections,
   type BopEvent, type Calc, type Card as KCard, type Filters, type RopRow, type TripRow, type TripType, type WellData } from '../lib/kpiDashboard';
-import { dayRange, fmtDateTime } from '../lib/time';
+import { fmtDateTime } from '../lib/time';
 import type { ReportDoc, ReportTable } from '../lib/reports';
 import { fmt } from '../lib/units';
 import { axis, chartBase, EChart, PALETTE } from '../components/EChart';
 import { ExportButtons } from '../components/ReportView';
 import { inch } from '../components/SimPanels';
-import { Badge, Button, Card, cx, DataTable, Empty, Field, Input, Modal, Notice, PageHeader, Select, Spinner, useAsync } from '../components/ui';
+import { Badge, Button, Card, DataTable, Empty, Field, Input, Modal, Notice, PageHeader, Select, Spinner, useAsync } from '../components/ui';
 
 type Cat = 'all' | 'rop' | 'casing' | 'bha' | 'bop';
 interface Detail { title: string; sub: string; value: string; calc: Calc }
@@ -31,23 +31,19 @@ export default function KpiDashboard() {
   }, []);
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [cat, setCat] = useState<Cat>('all');
-  const [day, setDay] = useState({ from: '', to: '' });
   const [detail, setDetail] = useState<Detail | null>(null);
   const sectionsRef = useRef<Record<Exclude<Cat, 'all'>, HTMLDivElement | null>>({ rop: null, casing: null, bha: null, bop: null });
 
   const all = data.data?.wells ?? [];
   const sel = useMemo(() => (f.wellId ? all.filter(w => w.well.id === f.wellId) : all), [all, f.wellId]);
-  const F: Filters = { ...f, from: day.from ? dayRange(day.from)[0] : null, to: day.to ? dayRange(day.to)[1] : null };
+  const F: Filters = f;
 
   // ---- filter options: only values present in the selected wells' data
   const opts = useMemo(() => {
     const sizes = new Map<number, number | null>();
     for (const w of sel) for (const s of wellSections(w)) if (!sizes.has(s.holeSize)) sizes.set(s.holeSize, sel.length === 1 ? s.sectionNo : null);
     const forms = [...new Set(sel.flatMap(wellFormations))];
-    const csg = [...new Set(sel.flatMap(w => tripOps(w, 'casing', NO_FILTERS).ops.map(o => o.casingOd)).filter((x): x is number => x != null))].sort((a, b) => b - a);
-    const runs = sel.length === 1 ? sel[0].eq.runs : [];
-    const types = [...new Set([...sel.flatMap(w => tripOps(w, 'bha', NO_FILTERS).ops.map(o => o.type)), ...sel.flatMap(w => tripOps(w, 'casing', NO_FILTERS).ops.map(o => o.type))])] as TripType[];
-    return { sizes: [...sizes].sort((a, b) => (a[1] ?? 99) - (b[1] ?? 99) || b[0] - a[0]), forms, csg, runs, types };
+    return { sizes: [...sizes].sort((a, b) => (a[1] ?? 99) - (b[1] ?? 99) || b[0] - a[0]), forms };
   }, [sel]);
 
   const rows = useMemo(() => {
@@ -55,20 +51,19 @@ export default function KpiDashboard() {
     const cs = tripRows(sel, 'casing', F), bh = tripRows(sel, 'bha', F), bp = bopEvents(sel, F);
     return { rs, rf, cs, bh, bp, cards: cards(sel, rs, cs, bh, bp) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, f, day]);
+  }, [sel, f]);
 
   if (data.loading && !data.data) return <Spinner label={t('Loading drilling records…')} />;
   if (data.error) return <Notice kind="error">{data.error}</Notice>;
   if (!all.length) return <Empty title={t('No drilling data')} text={t('Add a well with drilling data first. The KPI Dashboard only uses actual well data.')} />;
 
-  const setWell = (id: string) => setF({ ...NO_FILTERS, wellId: id || null, tripType: f.tripType });
-  const reset = () => { setF(NO_FILTERS); setDay({ from: '', to: '' }); setCat('all'); };
+  const setWell = (id: string) => setF({ ...NO_FILTERS, wellId: id || null });
+  const reset = () => { setF(NO_FILTERS); setCat('all'); };
   const show = (c: Exclude<Cat, 'all'>) => cat === 'all' || cat === c;
   const open = (c: Exclude<Cat, 'all'>) => { setCat(c); setTimeout(() => sectionsRef.current[c]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
   const secName = (h: number | null, no: number | null) => (h == null ? t(NA_SECTION) : `${inch(h)}${no != null ? ` · ${t('Section')} ${no}` : ''}`);
   const dd = (v: number | null) => (v == null ? '—' : U.fd(v));
   const sp = (v: number | null) => (v == null ? t('Insufficient Data') : U.fr(v));
-  const hh = (v: number | null) => (v == null ? t('Insufficient Data') : fmt(v, 2));
   const rl = U.rl;
 
   // ---------------------------------------------------------------- cards
@@ -81,9 +76,7 @@ export default function KpiDashboard() {
   // ---------------------------------------------------------------- export (respects the filters)
   const filterText = () => [
     [t('Well'), f.wellId ? sel[0]?.well.name ?? '' : t('All wells')], [t('Hole section'), f.holeSize != null ? `${inch(f.holeSize)}` : t('All')],
-    [t('Formation'), f.formation ?? t('All')], [t('Date range'), day.from || day.to ? `${day.from || 'start'} to ${day.to || 'end'} (${t('Baghdad')})` : t('All')],
-    [t('Casing size'), f.casingOd != null ? `${inch(f.casingOd)}` : t('All')], [t('BHA run'), f.bhaRunId ? `${t('Run')} ${opts.runs.find(r => r.id === f.bhaRunId)?.run_no ?? ''}` : t('All')],
-    [t('Trip type'), f.tripType ? t(f.tripType) : t('All')], [t('Depth unit'), U.dl],
+    [t('Formation'), f.formation ?? t('All')], [t('Depth unit'), U.dl],
   ] as [string, string][];
   const r1 = (v: number | null, d = 1) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
   const doc = (): ReportDoc => {
@@ -134,7 +127,6 @@ export default function KpiDashboard() {
     sub: `${r.wellName} · ${secName(r.holeSize, r.sectionNo)} · ${r.kind === 'casing' ? `${r.casingOd != null ? inch(r.casingOd) : t('Casing size not available')}` : r.bhaRunNo != null ? `${t('BHA run')} ${r.bhaRunNo}${r.bhaType ? ` (${r.bhaType})` : ''}` : t(NA_BHA)} · ${t(r.type)} · ${U.fd(r.distance)} ${U.dl} / ${fmt(r.hours, 2)} h`, calc: r.calc });
   const openBop = (e: BopEvent) => setDetail({ title: `BOP ${e.type}`, value: `${fmt(e.hours, 2)} h`, sub: `${e.wellName} · ${fmtDateTime(e.start)} → ${fmtDateTime(e.end)} (${t('Baghdad')}) · ${e.config ?? t('BOP configuration not stated')} · ${t('net entry time')} ${fmt(e.netHours, 2)} h`, calc: e.calc });
 
-  const one = sel.length === 1 ? sel[0] : null;
   return (
     <div className="space-y-4">
       <PageHeader title={t('KPI Dashboard')} subtitle={t('Operational KPIs calculated from the actual records of each well. Sections, formations, BHA runs and casing sizes are the ones present in the data.')}
@@ -142,45 +134,17 @@ export default function KpiDashboard() {
 
       {/* ---------------------------------------------------------- filters */}
       <Card>
-        <div className="grid gap-3 pt-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+        <div className="grid gap-3 pt-3 sm:grid-cols-2 lg:grid-cols-5">
           <Field label={t('Well')}><Select value={f.wellId ?? ''} onChange={e => setWell(e.target.value)}><option value="">{t('All wells')} ({all.length})</option>{all.map(w => <option key={w.well.id} value={w.well.id}>{w.well.name}</option>)}</Select></Field>
           <Field label={t('Hole section')}><Select value={f.holeSize ?? ''} onChange={e => setF({ ...f, holeSize: e.target.value === '' ? null : Number(e.target.value) })} disabled={!opts.sizes.length}>
             <option value="">{opts.sizes.length ? t('All') : t('Data Not Available')}</option>{opts.sizes.map(([h, no]) => <option key={h} value={h}>{secName(h, no)}</option>)}</Select></Field>
           <Field label={t('Formation')}><Select value={f.formation ?? ''} onChange={e => setF({ ...f, formation: e.target.value || null })} disabled={!opts.forms.length}>
             <option value="">{opts.forms.length ? t('All') : t('Data Not Available')}</option>{opts.forms.map(n => <option key={n} value={n}>{n}</option>)}</Select></Field>
-          <Field label={`${t('From')} (${t('Baghdad')})`}><Input type="date" value={day.from} onChange={e => setDay(d => ({ ...d, from: e.target.value }))} /></Field>
-          <Field label={`${t('To')} (${t('Baghdad')})`}><Input type="date" value={day.to} onChange={e => setDay(d => ({ ...d, to: e.target.value }))} /></Field>
           <Field label={t('KPI category')}><Select value={cat} onChange={e => setCat(e.target.value as Cat)}>
             {(['all', 'rop', 'casing', 'bha', 'bop'] as Cat[]).map(c => <option key={c} value={c}>{t({ all: 'All KPIs', rop: 'ROP', casing: 'Casing tripping', bha: 'BHA tripping', bop: 'BOP N/U and N/D' }[c])}</option>)}</Select></Field>
-          <Field label={t('Casing size')}><Select value={f.casingOd ?? ''} onChange={e => setF({ ...f, casingOd: e.target.value === '' ? null : Number(e.target.value) })} disabled={!opts.csg.length}>
-            <option value="">{opts.csg.length ? t('All') : t('Data Not Available')}</option>{opts.csg.map(c => <option key={c} value={c}>{inch(c)}</option>)}</Select></Field>
-          <Field label={t('BHA run')} hint={!one ? t('select one well') : undefined}><Select value={f.bhaRunId ?? ''} onChange={e => setF({ ...f, bhaRunId: e.target.value || null })} disabled={!opts.runs.length}>
-            <option value="">{opts.runs.length ? t('All') : one ? t('Data Not Available') : t('All')}</option>{opts.runs.map(r => <option key={r.id} value={r.id}>{t('Run')} {r.run_no}{r.bha_type ? ` · ${r.bha_type}` : ''}{r.hole_size_in != null ? ` · ${inch(r.hole_size_in)}` : ''}</option>)}</Select></Field>
-          <Field label={t('Trip type')}><Select value={f.tripType ?? ''} onChange={e => setF({ ...f, tripType: (e.target.value || null) as TripType | null })} disabled={!opts.types.length}>
-            <option value="">{opts.types.length ? t('All') : t('Data Not Available')}</option>{opts.types.map(x => <option key={x} value={x}>{t(x)}</option>)}</Select></Field>
           <div className="flex items-end"><Button onClick={reset}>{t('Reset filters')}</Button></div>
         </div>
       </Card>
-
-      {/* ---------------------------------------------------------- the selected well's own data */}
-      {one && (
-        <Card title={`${one.well.name} · ${t('data available for the KPIs')}`}>
-          <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-            <Avail label={t('Hole sections')} t={t}>{wellSections(one).length ? wellSections(one).map(s => {
-              const hs = one.eq.sections.find(x => x.hole_size_in === s.holeSize);
-              return <div key={s.holeSize}>{secName(s.holeSize, s.sectionNo)}{hs?.top_md_ft != null && hs.bottom_md_ft != null && <span className="text-mute"> · {dd(hs.top_md_ft)}–{dd(hs.bottom_md_ft)} {U.dl}</span>}</div>;
-            }) : null}</Avail>
-            <Avail label={t('Formations')} t={t}>{wellFormations(one).length ? <span className="leading-5">{wellFormations(one).join(' · ')}</span> : null}</Avail>
-            <Avail label={t('Operations')} t={t}>
-              <div>{t('Drilling records')}: <b className="num">{one.recs.length.toLocaleString('en-US')}</b></div>
-              <div>{t('BHA runs')}: <b className="num">{one.eq.runs.length || t('Data Not Available')}</b></div>
-              <div>{t('Casing / liner operations')}: <b className="num">{one.eq.operations.filter(o => o.type_code === 'CSG_RUN' || o.type_code === 'LNR_RUN').length}</b></div>
-              <div>{t('Trip operations')}: <b className="num">{one.eq.operations.filter(o => o.type_code === 'TRIP_IN' || o.type_code === 'TRIP_OUT').length}</b></div>
-              <div>{t('BOP N/U / N/D entries')}: <b className="num">{one.eq.operations.filter(o => o.type_code === 'BOP_INST').length} / {one.eq.operations.filter(o => o.type_code === 'BOP_REMOVE').length}</b></div>
-            </Avail>
-          </div>
-        </Card>
-      )}
 
       {/* ---------------------------------------------------------- KPI cards */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -413,7 +377,4 @@ function Table<T>({ title, rows, columns, onRow, text, t }: { title: string; row
     </Card>
   );
 }
-const Avail = ({ label, children, t }: { label: string; children: ReactNode; t: (s: string) => string }) => (
-  <div className="rounded-md border border-line p-2.5"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-mute">{label}</div>{children ?? <span className={cx('text-yellow-200')}>{t('Data Not Available')}</span>}</div>
-);
 const NoData = ({ t }: { t: (s: string) => string }) => <p className="py-8 text-center text-[13px] text-yellow-200">{t('Insufficient Data')}</p>;
