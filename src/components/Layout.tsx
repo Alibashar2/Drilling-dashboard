@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Activity, ChartColumn, Database, Gauge, GitCompareArrows, Languages, LayoutDashboard, LogOut, Menu, Plus, Settings, Timer, TriangleAlert, X } from 'lucide-react';
+import { Activity, Database, Gauge, GitCompareArrows, Languages, LayoutDashboard, LogOut, Menu, Plus, Settings, Timer, TriangleAlert, X } from 'lucide-react';
 import { useAuth, usePrefs } from '../lib/context';
 import { DB_MODE } from '../db/adapter';
 import { Badge, cx } from './ui';
@@ -14,7 +14,6 @@ const NAV = [
   { to: '/compare', label: 'Well Comparison', icon: GitCompareArrows },
   { to: '/kpi', label: 'KPI Dashboard', icon: Gauge },
   { to: '/estimate', label: 'Drilling Time Estimation', icon: Timer },
-  { to: '/reports', label: 'Analytics & Reports', icon: ChartColumn },
   { to: '/settings', label: 'Settings & Data Management', icon: Settings },
 ];
 const ROLE_LABEL = { admin: 'Administrator', engineer: 'Engineer', viewer: 'Viewer' } as const;

@@ -124,8 +124,6 @@ export function CurrentProblems({ alerts, events, wellName, catName, actions, U,
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge color="red">{t(a.active ? 'active' : 'earlier')}</Badge>
                 <b className="text-[13px] text-rose-100">{t(catName(p.category_id))}</b>
-                <Badge color={p.status === 'confirmed' ? 'green' : 'yellow'}>{p.status === 'confirmed' ? t('Engineer-confirmed') : t('recorded in the report – not yet confirmed')}</Badge>
-                {ev && <Badge color={ev.status === 'new' ? 'yellow' : 'green'}>{t(ev.status === 'acknowledged' ? 'Acknowledged' : ev.status === 'reviewed' ? 'Reviewed' : 'Not yet acknowledged')}</Badge>}
                 <span className="flex-1" />
                 <Button size="sm" onClick={() => onOpen(a)}>{t('Open problem report')}</Button>
               </div>

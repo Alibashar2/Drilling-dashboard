@@ -33,11 +33,22 @@ export default function Compare() {
     const ss = ids.map(id => core.summaries.find(s => s.well.id === id)!).filter(Boolean).filter(s => recs.data!.has(s.well.id));
     if (!ss.length) return null;
     const R = (id: string) => recs.data!.get(id) ?? [];
-    const grouped = (title: string, keys: string[], get: (id: string, key: string) => number | null, unit: string) => chartBase({
+    // with many categories (formations) only `win` are shown at once, with slanted labels and a slider to move along them
+    const grouped = (title: string, keys: string[], get: (id: string, key: string) => number | null, unit: string, win = 0) => {
+      const slant = win > 0, scroll = slant && keys.length > win;
+      return chartBase({
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: '#0b1826', borderColor: '#22364b', textStyle: { color: '#dde8f3', fontSize: 12 } },
-      xAxis: { type: 'category', data: keys, ...axis({ axisLabel: { color: '#8499ae', fontSize: 11, interval: 0, width: 100, overflow: 'truncate' } }) }, yAxis: { type: 'value', name: unit, ...axis() },
+      ...(scroll ? {
+        grid: { left: 8, right: 16, top: 34, bottom: 34, containLabel: true },
+        dataZoom: [
+          { type: 'inside', xAxisIndex: 0, startValue: 0, endValue: win - 1, zoomLock: true, zoomOnMouseWheel: false, moveOnMouseWheel: false, moveOnMouseMove: true },
+          { type: 'slider', xAxisIndex: 0, startValue: 0, endValue: win - 1, zoomLock: true, height: 14, bottom: 6, brushSelect: false, showDetail: false, borderColor: '#22364b', fillerColor: 'rgba(34,211,238,0.18)', handleStyle: { color: '#3b536c' }, dataBackground: { lineStyle: { color: '#3b536c' }, areaStyle: { color: '#16283a' } } },
+        ],
+      } : {}),
+      xAxis: { type: 'category', data: keys, ...axis({ axisLabel: { color: '#8499ae', fontSize: 11, interval: 0, ...(slant ? { rotate: 35, width: 110, margin: 10 } : { width: 100 }), overflow: 'truncate' } }) }, yAxis: { type: 'value', name: unit, ...axis() },
       series: ss.map(s => ({ type: 'bar', name: s.well.name, barMaxWidth: 18, barGap: '12%', itemStyle: { color: core.color(s.well.id), borderRadius: [3, 3, 0, 0] }, data: keys.map(k => { const x = get(s.well.id, k); return x == null ? null : Math.round(x * 10) / 10; }) })),
-    });
+      });
+    };
     // formations: merge equivalent names through the manual mapping
     const fperf = new Map(ss.map(s => [s.well.id, perfBy(R(s.well.id), r => canon(r.formation_name))]));
     const fLabel = new Map<string, string>();
@@ -60,7 +71,7 @@ export default function Compare() {
         series: ss.map(s => ({ type: 'line', name: s.well.name, showSymbol: false, lineStyle: { width: 2, color: core.color(s.well.id) }, itemStyle: { color: core.color(s.well.id) }, data: progressCurve(R(s.well.id), 300).map(([d, md]) => [Math.round(d * 100) / 100, Math.round(U.d(md)!)]) })),
       }),
       explorer: ss.map(s => ({ well: s.well, color: core.color(s.well.id), recs: R(s.well.id) })),
-      byFormation: grouped('ROP', fKeys.map(k => fLabel.get(k)!), (id, label) => { const k = fKeys.find(x => fLabel.get(x) === label); return U.r(fperf.get(id)!.find(x => x.key === k)?.b.rop ?? null); }, U.rl),
+      byFormation: grouped('ROP', fKeys.map(k => fLabel.get(k)!), (id, label) => { const k = fKeys.find(x => fLabel.get(x) === label); return U.r(fperf.get(id)!.find(x => x.key === k)?.b.rop ?? null); }, U.rl, 8),
       bySection: grouped('ROP', sKeys.map(k => `${k}"`), (id, label) => U.r(sperf.get(id)!.find(x => `${x.key}"` === label)?.b.rop ?? null), U.rl),
       sectionDays: grouped('Days', sKeys.map(k => `${k}"`), (id, label) => { const b = sperf.get(id)!.find(x => `${x.key}"` === label)?.b; return b ? b.totalHours / 24 : null; }, t('days')),
       npt: single('NPT', ss.map(s => s.nptHours), 'h'),
@@ -115,8 +126,8 @@ export default function Compare() {
           <Card title={t('Drilling progress')} right={t('hole depth vs drilling days')}><EChart option={v.progress} height={340} /></Card>
           <CompareExplorer wells={v.explorer} core={core} canon={base.data.canon} />
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card title={t('Performance by formation')} right={`ROP, ${U.rl}`}><EChart option={v.byFormation} height={280} /></Card>
-            <Card title={t('Performance by hole section')} right={`ROP, ${U.rl}`}><EChart option={v.bySection} height={280} /></Card>
+            <Card title={t('Performance by formation')} right={`ROP, ${U.rl}`}><EChart option={v.byFormation} height={320} /></Card>
+            <Card title={t('Performance by hole section')} right={`ROP, ${U.rl}`}><EChart option={v.bySection} height={320} /></Card>
             <Card title={t('Time per hole section')} right={t('days, all activities')}><EChart option={v.sectionDays} height={260} /></Card>
             <div className="grid gap-4 sm:grid-cols-2">
               <Card title="NPT" right={t('hours')}><EChart option={v.npt} height={222} /></Card>

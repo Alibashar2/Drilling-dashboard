@@ -15,7 +15,7 @@ The KPIs are calculated only from the data stored for each well. Sections, forma
 | BOP N/U time | Implemented |
 | BOP N/D time | Implemented. It exists only where the report classifies an entry as N/D |
 
-The module has three analysis levels: all wells, an individual well (with its own sections, formations, BHA runs, casing and BOP entries), and section and formation analysis.
+The module has three analysis levels: all wells or any selection of wells (the Wells filter accepts several at once), an individual well (with its own sections, formations, BHA runs, casing and BOP entries), and section and formation analysis.
 
 Every KPI card, chart bar and table row opens its traceability view. The view shows the formula, the value, the included records (times, depths, values and source cell), and the excluded records with the reason for each exclusion.
 

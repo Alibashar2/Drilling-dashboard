@@ -1,6 +1,6 @@
 // Small shadcn-style UI primitives (Tailwind only).
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
@@ -145,7 +145,7 @@ export const Spinner = ({ label }: { label?: ReactNode }) => (
 
 export interface Column<T> { key: string; label: ReactNode; render?: (row: T) => ReactNode; value?: (row: T) => string | number | null | undefined; align?: 'start' | 'end'; className?: string }
 /** Sortable data table. `value` supplies the sort key and the default cell text. */
-export function DataTable<T>({ columns, rows, onRowClick, rowKey, empty, dense }: { columns: Column<T>[]; rows: T[]; onRowClick?: (row: T) => void; rowKey: (row: T, i: number) => string; empty?: ReactNode; dense?: boolean }) {
+export function DataTable<T>({ columns, rows, onRowClick, rowKey, empty, dense, onSort }: { columns: Column<T>[]; rows: T[]; onRowClick?: (row: T) => void; rowKey: (row: T, i: number) => string; empty?: ReactNode; dense?: boolean; onSort?: (key: string) => void }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const sorted = useMemo(() => {
     const col = sort && columns.find(c => c.key === sort.key);
@@ -163,7 +163,7 @@ export function DataTable<T>({ columns, rows, onRowClick, rowKey, empty, dense }
           <tr className="border-b border-line text-[11px] uppercase tracking-wide text-mute">
             {columns.map(c => (
               <th key={c.key} scope="col" className={cx('px-3 py-2 font-medium whitespace-nowrap', c.align === 'end' ? 'text-end' : 'text-start', c.value && 'cursor-pointer select-none hover:text-ink')}
-                onClick={() => c.value && setSort(s => (s?.key === c.key ? { key: c.key, dir: s.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 }))}>
+                onClick={() => { if (!c.value) return; setSort(s => (s?.key === c.key ? { key: c.key, dir: s.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 })); onSort?.(c.key); }}>
                 {c.label}{sort?.key === c.key ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
               </th>
             ))}
@@ -209,6 +209,49 @@ export function useAction() {
     try { await fn(); return true; } catch (e) { setError((e as Error).message ?? String(e)); return false; } finally { setBusy(false); }
   }, []);
   return { busy, error, run, setError };
+}
+
+/** Next selection after clicking one option: [] means "all"; choosing every option (or removing the last one) is "all" again. */
+export function toggleOption(allIds: string[], value: string[], id: string): string[] {
+  const next = new Set(value.includes(id) ? value.filter(v => v !== id) : [...value, id]);
+  return next.size >= allIds.length ? [] : allIds.filter(x => next.has(x));
+}
+
+/** Drop-down with check boxes. An empty value means all options. */
+export function MultiSelect({ label, options, value, onChange, allLabel, manyLabel }: {
+  label: string; options: { id: string; label: string; color?: string }[]; value: string[]; onChange: (v: string[]) => void; allLabel: string; manyLabel: (n: number) => string;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+  const chosen = options.filter(o => value.includes(o.id));
+  const text = !chosen.length ? allLabel : chosen.length <= 3 ? chosen.map(o => o.label).join(', ') : manyLabel(chosen.length);
+  const row = 'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] hover:bg-white/5';
+  return (
+    <div ref={box} className="relative min-w-0" onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); } }}>
+      <span className="mb-1 block text-xs font-medium text-mute">{label}</span>
+      <button ref={btn} type="button" aria-haspopup="true" aria-expanded={open} aria-label={`${label}: ${text}`} title={text} onClick={() => setOpen(o => !o)} className={field('flex items-center justify-between gap-2 text-start')}>
+        <span className="min-w-0 truncate">{text}</span><ChevronDown size={14} className="shrink-0 text-mute" />
+      </button>
+      {open && (
+        <div role="group" aria-label={label} className="absolute start-0 top-full z-30 mt-1 max-h-72 w-full min-w-52 overflow-y-auto rounded-md border border-line bg-panel2 p-1 shadow-xl">
+          <label className={cx(row, 'border-b border-line/60 font-medium')}><input type="checkbox" className="accent-cyan-500" checked={!chosen.length} onChange={() => onChange([])} />{allLabel}</label>
+          {options.map(o => (
+            <label key={o.id} className={row}>
+              <input type="checkbox" className="accent-cyan-500" checked={value.includes(o.id)} onChange={() => onChange(toggleOption(options.map(x => x.id), value, o.id))} />
+              {o.color && <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: o.color }} />}
+              <span className="min-w-0 truncate">{o.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Chips<T extends string>({ options, value, onChange }: { options: { id: T; label: ReactNode; color?: string }[]; value: T[]; onChange: (v: T[]) => void }) {

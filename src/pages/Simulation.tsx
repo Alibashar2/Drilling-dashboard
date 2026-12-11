@@ -15,7 +15,7 @@ import RigState from '../components/RigState';
 import Schematic from '../components/Schematic';
 import { ProblemReport, SEV_COLOR } from '../components/ProblemPanels';
 import { CasingCementing, CorrectOperation, CurrentOperation, CurrentProblems, HoleSectionCard, inch, OP_COLOR_LEGEND, OperationsTimeline, ToolsPanel } from '../components/SimPanels';
-import { bhaAt, currentWellAlerts, historicalTone, materialized, operationAt, sectionAt, sectionKeyAt, sectionStartIndex, toolsAt, wellSectionStarts, type CurrentAlert, type Equip, type SectionStart } from '../lib/simContext';
+import { bhaAt, currentWellAlerts, historicalTone, operationAt, sectionAt, sectionKeyAt, sectionStartIndex, toolsAt, wellSectionStarts, type CurrentAlert, type Equip, type SectionStart } from '../lib/simContext';
 import { OP_CATEGORIES, OP_TYPE } from '../lib/operations';
 import type { Operation, SimEvent } from '../lib/types';
 import { Badge, Button, Card, Chips, cx, Empty, Input, Modal, Notice, Select, Spinner, Stat, useAction, useAsync } from '../components/ui';
@@ -41,7 +41,6 @@ const PANEL = {
   orange: { cls: 'border-orange-500/60 bg-orange-500/10', text: 'Multiple similar historical problems' },
   red: { cls: 'border-orange-400/90 bg-orange-500/15', text: 'Critical proximity to a previously problematic interval' },
 } as const;
-const HIST_BADGE = { yellow: 'yellow', orange: 'orange', critical: 'orange' } as const;
 const EMPTY_EQ: Equip = { operations: [], runs: [], tools: [], casings: [], cementing: [], sections: [] };
 /** MD of the top of a formation in one well: the drilled interval of that formation containing the depth, else its first one. */
 function formationTop(ivs: FormationInterval[], name: string | null | undefined, md: number, canon: (n: string | null | undefined) => string | null): number | null {
@@ -387,17 +386,15 @@ export default function Simulation() {
             return <>
               <ul className={cx('mt-2 space-y-1.5', histMore && 'max-h-[28rem] overflow-y-auto pe-1')}>{(histMore ? ranked : ranked.slice(0, 1)).map(m => {
                 const a = alerts[m.problem.id], tone = historicalTone(m.color), seen = a && a.status !== 'new';
-                const mat = materialized(m.problem, currentAlerts), acts = base.data!.actions.filter(x => x.problem_id === m.problem.id);
+                const acts = base.data!.actions.filter(x => x.problem_id === m.problem.id);
                 return (
                   <li key={m.problem.id}><button onClick={() => setOpenMatch(m.problem.id)} title={t('Open the historical problem report')}
                     className={cx('w-full rounded-md border px-2.5 py-1.5 text-start text-xs hover:border-orange-300', tone === 'critical' ? 'border-orange-400/80 bg-orange-950/40' : tone === 'orange' ? 'border-orange-500/50 bg-panel/80' : 'border-yellow-500/50 bg-panel/80', seen && 'opacity-70')}>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge color={HIST_BADGE[tone]}>{t(tone === 'critical' ? 'critical proximity' : tone)}</Badge>
                       <b className="truncate text-orange-100">{t(m.categoryName)}</b>
                       <span className="text-mute">· {m.well.name}</span>
                       <span className="flex-1" />
                       {a && <Badge color={a.status === 'new' ? 'yellow' : 'green'}>{t(a.status)}</Badge>}
-                      {mat && <Badge color="red">{t('a similar problem is recorded in this well')}</Badge>}
                     </div>
                     <p className="num mt-0.5 text-mute">
                       <span className="text-ink">{m.depthBasis === 'tvd' ? `${U.fdu(m.problem.tvd_ft)} TVD` : `${U.fdu(m.problem.md_top_ft)} MD`}</span> · {where(m)}

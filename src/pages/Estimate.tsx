@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import * as repo from '../db/repo';
-import { useAuth, usePrefs } from '../lib/context';
+import { usePrefs } from '../lib/context';
 import { loadCore } from '../lib/data';
 import { ESTIMATORS, offsetSectionStats, type EstimateResult, type OffsetSectionStat } from '../lib/estimate';
 import { buildEstimateReport } from '../lib/reports';
@@ -9,7 +9,7 @@ import { WELL_TYPES } from '../lib/types';
 import { fmt, localDay } from '../lib/units';
 import { axis, chartBase, EChart, PALETTE } from '../components/EChart';
 import { ExportButtons } from '../components/ReportView';
-import { Badge, Button, Card, Chips, DataTable, Empty, Field, Input, Notice, PageHeader, Select, Spinner, Stat, useAction, useAsync } from '../components/ui';
+import { Badge, Button, Card, Chips, DataTable, Empty, Field, Input, Notice, PageHeader, Select, Spinner, Stat, useAsync } from '../components/ui';
 import { DateInput } from '../components/DateInput';
 
 interface Row { size: string; top: string; bottom: string }
@@ -18,7 +18,6 @@ const PARTS = [['drilling', 'On-bottom drilling'], ['connection', 'Connections']
 
 export default function Estimate() {
   const { t, U } = usePrefs();
-  const { canWrite } = useAuth();
   const base = useAsync(async () => ({ core: await loadCore(), sections: await repo.listSections() }), []);
   const [source, setSource] = useState('manual');
   const [rows, setRows] = useState<Row[]>([{ size: '17.5', top: '0', bottom: '' }, { size: '12.25', top: '', bottom: '' }, { size: '8.5', top: '', bottom: '' }]);
@@ -26,8 +25,6 @@ export default function Estimate() {
   const [spud, setSpud] = useState(localDay(Date.now()));
   const [weighting, setWeighting] = useState<'similarity' | 'equal'>('similarity');
   const [sel, setSel] = useState<string[] | null>(null);
-  const save = useAction();
-  const [savedMsg, setSavedMsg] = useState(false);
 
   const candidates = useMemo(() => base.data?.core.summaries.filter(s => s.finalDepth != null && s.well.id !== source) ?? [], [base.data, source]);
   const ids = useMemo(() => sel ?? candidates.filter(s => s.well.status === 'completed').map(s => s.well.id), [sel, candidates]);
@@ -83,7 +80,6 @@ export default function Estimate() {
       <PageHeader title={t('Drilling Time Estimation')} subtitle={t('Estimates are calculated from the recorded performance of comparable offset hole sections using transparent averages - not a predictive model.')}
         actions={result && <>
           <ExportButtons doc={() => buildEstimateReport(result, label, spud, U)} />
-          {canWrite && <Button size="sm" disabled={save.busy} onClick={() => save.run(async () => { await repo.setSetting('last_estimate', { label, spud, result }); setSavedMsg(true); })}>{savedMsg ? t('Saved for reports') : t('Save for the Reports page')}</Button>}
         </>} />
 
       <div className="grid gap-4 xl:grid-cols-[440px_minmax(0,1fr)]">
@@ -154,7 +150,6 @@ export default function Estimate() {
                 </Card>
               </div>
             </>}
-          {save.error && <Notice kind="error">{save.error}</Notice>}
         </div>
       </div>
     </div>

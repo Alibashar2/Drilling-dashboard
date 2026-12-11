@@ -14,7 +14,6 @@ const Problems = lazy(() => import('./pages/Problems'));
 const Compare = lazy(() => import('./pages/Compare'));
 const KpiDashboard = lazy(() => import('./pages/KpiDashboard'));
 const Estimate = lazy(() => import('./pages/Estimate'));
-const Reports = lazy(() => import('./pages/Reports'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 
 export default function App() {
@@ -36,7 +35,6 @@ export default function App() {
           <Route path="/compare" element={<Compare />} />
           <Route path="/kpi" element={<KpiDashboard />} />
           <Route path="/estimate" element={<Estimate />} />
-          <Route path="/reports" element={<Reports />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
